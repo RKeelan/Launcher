@@ -204,6 +204,31 @@ impl<'a> Editor<'a> {
         true
     }
 
+    /// Pastes `text` at the caret, as if it were typed. The field holds one
+    /// line, so only the first line that isn't blank is taken, without its
+    /// control characters, such as tabs. In a path argument, the spaces
+    /// around a path and the quotes Explorer's "Copy as path" puts around it
+    /// are dropped.
+    pub fn paste(&mut self, text: &str) -> bool {
+        let Some(mut line) = text.lines().find(|l| !l.trim().is_empty()) else {
+            return false;
+        };
+        if self.is_path(self.current) {
+            line = line.trim();
+            if let Some(inner) = line.strip_prefix('"').and_then(|l| l.strip_suffix('"')) {
+                line = inner;
+            }
+        }
+        let before = self.segments[self.current].len();
+        let segment = &mut self.segments[self.current];
+        segment.extend(line.chars().filter(|c| !c.is_control()));
+        if segment.len() == before {
+            return false;
+        }
+        self.edited();
+        true
+    }
+
     /// Deletes the character before the caret, or goes back a segment if the
     /// current one is empty.
     pub fn backspace(&mut self) -> bool {
@@ -577,6 +602,32 @@ mod tests {
         editor.tab();
         assert_eq!(editor.segments().len(), 4);
         assert_eq!(editor.rows().len(), ROWS);
+    }
+
+    #[test]
+    fn paste_types_the_first_line() {
+        let mut editor = fixture();
+        assert!(editor.paste("co\r\nsecond line"));
+        assert_eq!(editor.segments()[0], "co");
+        assert_eq!(editor.ghost(), "de", "pasting completes as typing does");
+        assert!(!editor.paste(""));
+        assert!(!editor.paste("\r\n  \n"));
+        assert!(!editor.paste("\t"), "control characters are dropped");
+
+        let mut editor = fixture();
+        typed(&mut editor, "ssh");
+        editor.tab();
+        assert!(editor.paste("\n\"a b\"\tc\nd"));
+        assert_eq!(editor.segments()[1], "\"a b\"c", "text is pasted as it is");
+
+        let mut editor = fixture();
+        editor.tab();
+        assert!(editor.paste(" \"C:\\Program Files\\App\" \r\n"));
+        assert_eq!(
+            editor.segments()[1],
+            r"C:\Program Files\App",
+            "a path loses its quotes and spaces"
+        );
     }
 
     #[test]
