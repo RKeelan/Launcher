@@ -317,7 +317,7 @@ fn paint_field(editor: &Editor, theme: &Theme, scale: f32, field: Rect, canvas: 
                 let hint = if ghost.is_empty() && text.is_empty() {
                     editor.placeholder()
                 } else {
-                    ghost
+                    &ghost
                 };
                 if !hint.is_empty() {
                     let rect = Rect::new(x + caret, area.top, area.right, area.bottom);

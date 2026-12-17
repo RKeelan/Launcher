@@ -26,9 +26,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, IDC_ARROW,
     LoadCursorW, MB_ICONERROR, MB_OK, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
     RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
-    SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_CLOSE,
-    WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE,
-    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
+    SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CHAR,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_SETTINGCHANGE,
+    WM_SIZE, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
@@ -36,6 +36,7 @@ use crate::editor::Editor;
 use crate::files::Files;
 use crate::history::{self, History};
 use crate::launch;
+use crate::listing::Lister;
 use crate::render::{Active, Renderer};
 use crate::settings::{Program, Settings};
 use crate::timing::Timing;
@@ -47,6 +48,9 @@ const CLASS: PCWSTR = w!("Launcher");
 /// `HKEY_CURRENT_USER`.
 const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
 
+/// The message the lister's worker posts when a directory listing is ready.
+const LISTED: u32 = WM_APP;
+
 /// The clipboard format of UTF-16 text.
 const CF_UNICODETEXT: u32 = 13;
 
@@ -55,6 +59,8 @@ const CF_UNICODETEXT: u32 = 13;
 struct App {
     programs: &'static [Program],
     editor: Editor<'static>,
+    /// Lists directories for completing path arguments.
+    lister: Lister,
     /// The program started, by index, and the values of its arguments, to
     /// be recorded in the history once the window has closed.
     started: Option<(usize, Vec<String>)>,
@@ -222,9 +228,17 @@ fn open(
     if let Some(t) = &mut timing {
         t.mark("renderer");
     }
+    // The worker thread can't hold the handle itself, so it gets its value.
+    let raw = hwnd.0 as usize;
+    let lister = Lister::new(std::env::var("USERPROFILE").ok(), move || {
+        // SAFETY: PostMessageW checks the handle, and fails harmlessly once
+        // the window is gone.
+        let _ = unsafe { PostMessageW(Some(HWND(raw as _)), LISTED, WPARAM(0), LPARAM(0)) };
+    });
     let app = App {
         programs,
         editor: Editor::new(programs, history),
+        lister,
         started: None,
         theme: Theme::new(dark),
         dpi,
@@ -414,6 +428,13 @@ impl App {
                 };
                 c.is_some_and(|c| self.editor.type_char(c))
             }
+            LISTED => {
+                let mut changed = false;
+                for listing in self.lister.take() {
+                    changed |= self.editor.set_listing(listing);
+                }
+                changed
+            }
             WM_ACTIVATE => {
                 if u32::from(wparam.0 as u16) == WA_INACTIVE {
                     close(hwnd);
@@ -453,6 +474,9 @@ impl App {
             _ => return None,
         };
         if changed {
+            if let Some(directory) = self.editor.unlisted() {
+                self.lister.request(directory);
+            }
             // SAFETY: the window is live.
             let _ = unsafe { InvalidateRect(Some(hwnd), None, false) };
             if matches!(message, WM_KEYDOWN | WM_CHAR)
@@ -602,6 +626,41 @@ mod tests {
         // SAFETY: the window is live.
         unsafe { DestroyWindow(hwnd) }.unwrap();
         APP.with(|cell| cell.borrow_mut().take());
+    }
+
+    #[test]
+    fn a_path_is_completed_from_its_folder() {
+        let folder = std::env::temp_dir().join(format!("launcher-window-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("Projects")).unwrap();
+        let settings = Settings::parse(
+            r#"{"programs": [{"name": "Explorer", "path": "explorer.exe",
+                "arguments": [{"name": "Folder", "kind": "path"}]}]}"#,
+        )
+        .unwrap();
+        let settings: &'static Settings = Box::leak(Box::new(settings));
+        let history: &'static History = Box::leak(Box::default());
+        let hwnd = open(None, &settings.programs, history).unwrap();
+        send(hwnd, WM_KEYDOWN, VK_TAB.0 as usize);
+        let typed = format!(r"{}\Pro", folder.display());
+        for c in typed.encode_utf16() {
+            send(hwnd, WM_CHAR, c as usize);
+        }
+        let ghost = || APP.with(|cell| cell.borrow().as_ref().unwrap().editor.ghost());
+        // The worker posts its listing to this thread's queue, which the
+        // test doesn't pump, so the message is sent here until the listing
+        // has arrived.
+        for _ in 0..500 {
+            send(hwnd, LISTED, 0);
+            if !ghost().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(ghost(), "jects");
+        // SAFETY: the window is live.
+        unsafe { DestroyWindow(hwnd) }.unwrap();
+        APP.with(|cell| cell.borrow_mut().take());
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
