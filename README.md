@@ -6,7 +6,7 @@ Launcher is a keyboard launcher for Windows. Press the Windows key, type "launch
 
 The programs it offers are listed in `%APPDATA%\Launcher\settings.json`, which is created with no programs on first run; [docs/design.md](docs/design.md) describes its format, along with the rest of the design and the plan for building it.
 
-Launcher is at an early stage. It does not yet install itself and add a Start-menu shortcut.
+To install it, download `launcher.exe` from the [Releases](https://github.com/RKeelan/Launcher/releases) page and run `launcher install` from a terminal. This copies it to `%LOCALAPPDATA%\Programs\Launcher`, adds a Start-menu shortcut named Launcher, which Ctrl+Alt+L also starts, and registers it so that typing `launcher` in the Run dialog (Win+R) starts it. `launcher uninstall` removes all three, and leaves the settings and history.
 
 ## Developing Launcher
 
@@ -20,7 +20,7 @@ Launcher is a native Win32 program written in Rust. Building it needs the stable
 - Setting the environment variable `LAUNCHER_DATA` to a folder makes the launcher read its settings and history there, such as the samples in `samples`.
 - Setting the environment variable `LAUNCHER_TIMING=1` makes the launcher append its start-up and keystroke-to-paint times to `launcher-timing.log` in the temporary folder. `tools/measure-startup.ps1` builds the release executable, starts it repeatedly with timing on, and prints the minimum, median and 95th percentile of each measure; `Get-Help tools/measure-startup.ps1` describes its options.
 
-CI runs on pull requests and on demand, on Windows.
+CI runs on pull requests and on demand, on Windows. Pushing a tag such as `v0.2.0` builds the release executable and publishes a GitHub release with `launcher.exe` attached.
 
 ## Licence
 
