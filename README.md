@@ -6,7 +6,7 @@ Launcher is a keyboard launcher for Windows. Press the Windows key, type "launch
 
 The programs it offers are listed in `%APPDATA%\Launcher\settings.json`, which is created with no programs on first run; [docs/design.md](docs/design.md) describes its format, along with the rest of the design and the plan for building it.
 
-Launcher is at an early stage. It does not yet complete paths from the file system, or install itself and add a Start-menu shortcut.
+Launcher is at an early stage. It does not yet install itself and add a Start-menu shortcut.
 
 ## Developing Launcher
 
