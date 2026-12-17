@@ -3,10 +3,12 @@
 //!
 //! The caret is always at the end of the current segment. Tab accepts the
 //! segment, taking the selected suggestion if there is one, and moves to the
-//! next; Shift+Tab, or Backspace in an empty segment, goes back one.
+//! next; Shift+Tab, or Backspace in an empty segment, goes back one. Enter
+//! gives the program and its arguments as they stand.
 
+use crate::history::History;
 use crate::matching::{self, Found};
-use crate::samples::{Kind, Program};
+use crate::settings::{Kind, Program};
 
 /// The most suggestions the list shows.
 pub const ROWS: usize = 8;
@@ -25,9 +27,16 @@ pub struct Row<'a> {
 /// The input line and its suggestions.
 pub struct Editor<'a> {
     programs: &'a [Program],
+    history: &'a History,
+    /// The programs' names, most recently started first.
+    names: Vec<&'a str>,
+    /// The index in `programs` of each name in `names`.
+    order: Vec<usize>,
     /// The program whose arguments the later segments hold, once one has
     /// been accepted.
     program: Option<usize>,
+    /// The history of each of that program's arguments, most recent first.
+    values: Vec<Vec<&'a str>>,
     /// The program name, then one entry per argument.
     segments: Vec<String>,
     current: usize,
@@ -39,11 +48,17 @@ pub struct Editor<'a> {
 }
 
 impl<'a> Editor<'a> {
-    /// An empty line for choosing among `programs`.
-    pub fn new(programs: &'a [Program]) -> Self {
+    /// An empty line for choosing among `programs`, with suggestions from
+    /// `history`.
+    pub fn new(programs: &'a [Program], history: &'a History) -> Self {
+        let order = history.order(programs);
         Editor {
             programs,
+            history,
+            names: order.iter().map(|&i| programs[i].name.as_str()).collect(),
+            order,
             program: None,
+            values: Vec::new(),
             segments: vec![String::new()],
             current: 0,
             selected: 0,
@@ -75,19 +90,19 @@ impl<'a> Editor<'a> {
 
     fn slot_kind(&self, index: usize) -> Option<Kind> {
         let program = &self.programs[self.program?];
-        program.slots.get(index - 1).map(|slot| slot.kind)
+        program.arguments.get(index - 1).map(|a| a.kind)
     }
 
-    fn candidates(&self) -> Vec<&'a str> {
+    fn candidates(&self) -> &[&'a str] {
         match (self.current, self.program) {
-            (0, _) | (_, None) => self.programs.iter().map(|p| p.name).collect(),
-            (n, Some(p)) => self.programs[p].slots[n - 1].history.to_vec(),
+            (0, _) | (_, None) => &self.names,
+            (n, Some(_)) => &self.values[n - 1],
         }
     }
 
-    fn found(&self) -> (Vec<&'a str>, Vec<Found>) {
+    fn found(&self) -> (&[&'a str], Vec<Found>) {
         let candidates = self.candidates();
-        let found = matching::rank(&self.segments[self.current], &candidates, ROWS);
+        let found = matching::rank(&self.segments[self.current], candidates, ROWS);
         (candidates, found)
     }
 
@@ -100,8 +115,9 @@ impl<'a> Editor<'a> {
                 text: candidates[f.index],
                 matched: (f.start, f.end),
                 note: if self.current == 0 {
-                    let slots = self.programs[f.index].slots.iter();
-                    slots.map(|s| s.name).collect::<Vec<_>>().join(", ")
+                    let arguments = self.programs[self.order[f.index]].arguments.iter();
+                    let names: Vec<&str> = arguments.map(|a| a.name.as_str()).collect();
+                    names.join(", ")
                 } else {
                     String::new()
                 },
@@ -140,12 +156,12 @@ impl<'a> Editor<'a> {
     pub fn heading(&self) -> String {
         match self.program {
             Some(p) if self.current > 0 => {
-                let slots = self.programs[p].slots;
+                let arguments = &self.programs[p].arguments;
                 format!(
                     "{}, argument {} of {}",
-                    slots[self.current - 1].name,
+                    arguments[self.current - 1].name,
                     self.current,
-                    slots.len()
+                    arguments.len()
                 )
             }
             _ => "Programs".to_owned(),
@@ -154,7 +170,9 @@ impl<'a> Editor<'a> {
 
     /// What the list shows when nothing matches.
     pub fn empty_text(&self) -> &'static str {
-        if self.current == 0 {
+        if self.programs.is_empty() {
+            "No programs. Add them to settings.json."
+        } else if self.current == 0 {
             "No matching program"
         } else {
             "No matches"
@@ -222,35 +240,73 @@ impl<'a> Editor<'a> {
         true
     }
 
-    /// Accepts the current segment, taking the chosen suggestion if there is
-    /// one, and moves to the next segment if the program has one.
-    pub fn tab(&mut self) -> bool {
-        let rows = self.rows();
-        let chosen = self.chosen().map(|i| rows[i].text);
+    /// The text of the row Tab would take, if any.
+    fn chosen_text(&self) -> Option<&'a str> {
+        let index = self.chosen()?;
+        Some(self.rows()[index].text)
+    }
+
+    /// Puts `chosen` into the current segment. In the program segment, a
+    /// program must be chosen, and choosing a different one clears the
+    /// arguments.
+    fn accept(&mut self, chosen: Option<&'a str>) -> bool {
         if self.current == 0 {
             let Some(name) = chosen else {
                 return false;
             };
-            let index = self
-                .programs
+            let position = self
+                .names
                 .iter()
-                .position(|p| p.name == name)
+                .position(|&n| n == name)
                 .expect("program rows come from the program list");
+            let index = self.order[position];
             if self.program != Some(index) {
                 self.program = Some(index);
+                let program = &self.programs[index];
+                self.values = program
+                    .arguments
+                    .iter()
+                    .map(|a| self.history.values(&program.name, &a.name))
+                    .collect();
                 self.segments.truncate(1);
-                let slots = self.programs[index].slots.len();
-                self.segments.resize(1 + slots, String::new());
+                self.segments
+                    .resize(1 + program.arguments.len(), String::new());
             }
             self.segments[0] = name.to_owned();
         } else if let Some(text) = chosen {
             self.segments[self.current] = text.to_owned();
+        }
+        true
+    }
+
+    /// Accepts the current segment, taking the chosen suggestion if there is
+    /// one, and moves to the next segment if the program has one.
+    pub fn tab(&mut self) -> bool {
+        if !self.accept(self.chosen_text()) {
+            return false;
         }
         if self.current + 1 < self.segments.len() {
             self.current += 1;
         }
         self.edited();
         true
+    }
+
+    /// The program to start and its arguments, one per argument, or `None`
+    /// if no program matches. In the program segment this takes the chosen
+    /// program, as Tab does; in an argument segment it takes a suggestion
+    /// only if it was selected with Up or Down, and otherwise the text as
+    /// typed.
+    pub fn enter(&mut self) -> Option<(usize, Vec<String>)> {
+        let chosen = if self.current == 0 || self.navigated {
+            self.chosen_text()
+        } else {
+            None
+        };
+        if !self.accept(chosen) {
+            return None;
+        }
+        Some((self.program?, self.segments[1..].to_vec()))
     }
 
     /// Takes the grey completion into the current segment.
@@ -288,41 +344,44 @@ impl<'a> Editor<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::samples::{PROGRAMS, Slot};
+    use crate::settings::Settings;
+    use std::sync::OnceLock;
 
-    const TEST_PROGRAMS: &[Program] = &[
-        Program {
-            name: "Code",
-            slots: &[Slot {
-                name: "Folder",
-                kind: Kind::Path,
-                history: &[r"C:\Src\website", r"C:\Src\launcher", r"D:\Notes"],
-            }],
-        },
-        Program {
-            name: "ssh",
-            slots: &[
-                Slot {
-                    name: "Host",
-                    kind: Kind::Text,
-                    history: &["build01", "admin@nas"],
-                },
-                Slot {
-                    name: "Command",
-                    kind: Kind::Text,
-                    history: &["htop", "df -h"],
-                },
-            ],
-        },
-        Program {
-            name: "Notepad",
-            slots: &[Slot {
-                name: "File",
-                kind: Kind::Path,
-                history: &[r"C:\todo.txt"],
-            }],
-        },
-    ];
+    /// An editor over three programs, started most recently first, each
+    /// with a short history.
+    fn fixture() -> Editor<'static> {
+        static DATA: OnceLock<(Settings, History)> = OnceLock::new();
+        let (settings, history) = DATA.get_or_init(|| {
+            let settings = Settings::parse(
+                r#"{"programs": [
+                    {"name": "Notepad", "path": "notepad.exe",
+                     "arguments": [{"name": "File", "kind": "path"}]},
+                    {"name": "ssh", "path": "ssh.exe", "arguments": [
+                        {"name": "Host", "kind": "text"}, {"name": "Command", "kind": "text"}]},
+                    {"name": "Code", "path": "code.exe",
+                     "arguments": [{"name": "Folder", "kind": "path"}]}
+                ]}"#,
+            )
+            .unwrap();
+            let [notepad, ssh, code] = &settings.programs[..] else {
+                unreachable!()
+            };
+            let mut history = History::default();
+            history.record(notepad, &[r"C:\todo.txt".into()], 1);
+            history.record(ssh, &["admin@nas".into(), "df -h".into()], 2);
+            history.record(ssh, &["build01".into(), "htop".into()], 3);
+            history.record(code, &[r"D:\Notes".into()], 4);
+            history.record(code, &[r"C:\Src\launcher".into()], 5);
+            history.record(code, &[r"C:\Src\website".into()], 6);
+            (settings, history)
+        });
+        Editor::new(&settings.programs, history)
+    }
+
+    fn samples() -> Editor<'static> {
+        let (settings, history) = crate::samples::load();
+        Editor::new(&settings.programs, history)
+    }
 
     fn typed(editor: &mut Editor, text: &str) {
         for c in text.chars() {
@@ -332,7 +391,7 @@ mod tests {
 
     #[test]
     fn an_empty_line_lists_every_program_and_completes_the_first() {
-        let editor = Editor::new(TEST_PROGRAMS);
+        let editor = fixture();
         let rows = editor.rows();
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[1].note, "Host, Command");
@@ -346,7 +405,7 @@ mod tests {
 
     #[test]
     fn typing_filters_and_completes() {
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         typed(&mut editor, "no");
         assert_eq!(editor.ghost(), "tepad");
         assert_eq!(editor.rows()[0].matched, (0, 2));
@@ -359,7 +418,7 @@ mod tests {
 
     #[test]
     fn tab_accepts_a_program_and_moves_to_its_first_argument() {
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         typed(&mut editor, "sh");
         assert_eq!(editor.ghost(), "", "a substring match has no completion");
         assert!(editor.tab(), "but Tab still takes it");
@@ -382,7 +441,7 @@ mod tests {
 
     #[test]
     fn tab_keeps_typed_text_that_matches_nothing() {
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         assert!(editor.tab());
         assert!(editor.is_path(1));
         typed(&mut editor, r"E:\New");
@@ -392,14 +451,14 @@ mod tests {
         assert!(editor.tab());
         assert_eq!(editor.segments()[1], r"E:\New");
 
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         typed(&mut editor, "xyz");
         assert!(!editor.tab(), "a program must match");
     }
 
     #[test]
     fn a_substring_match_is_taken_only_once_selected() {
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         editor.tab();
         typed(&mut editor, "launch");
         assert_eq!(editor.rows()[0].text, r"C:\Src\launcher");
@@ -413,7 +472,7 @@ mod tests {
 
     #[test]
     fn up_and_down_wrap() {
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         assert!(editor.select(-1));
         assert_eq!(editor.selected(), 2);
         assert!(editor.select(1));
@@ -423,7 +482,7 @@ mod tests {
         assert!(editor.tab());
         assert_eq!(editor.segments()[0], "ssh");
 
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         editor.tab();
         typed(&mut editor, "o");
         // No row starts with "o", so the first Up goes to the bottom.
@@ -433,7 +492,7 @@ mod tests {
 
     #[test]
     fn right_takes_the_completion() {
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         typed(&mut editor, "co");
         assert!(editor.complete());
         assert_eq!(editor.segments()[0], "Code");
@@ -442,7 +501,7 @@ mod tests {
 
     #[test]
     fn going_back_keeps_later_segments_until_the_program_changes() {
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         editor.tab();
         editor.tab();
         assert_eq!(editor.segments(), ["Code", r"C:\Src\website"]);
@@ -468,7 +527,7 @@ mod tests {
 
     #[test]
     fn backspace_in_an_empty_segment_goes_back() {
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         editor.tab();
         assert!(editor.backspace());
         assert_eq!(editor.current(), 0);
@@ -480,8 +539,22 @@ mod tests {
     }
 
     #[test]
+    fn with_no_programs_the_list_says_where_to_add_them() {
+        let history = History::default();
+        let mut editor = Editor::new(&[], &history);
+        assert!(editor.rows().is_empty());
+        assert_eq!(editor.ghost(), "");
+        assert_eq!(
+            editor.empty_text(),
+            "No programs. Add them to settings.json."
+        );
+        assert!(!editor.tab());
+        assert_eq!(editor.enter(), None);
+    }
+
+    #[test]
     fn ctrl_backspace_deletes_a_word_or_path_component() {
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         editor.tab();
         typed(&mut editor, r"C:\Src\web");
         assert!(editor.delete_word());
@@ -491,7 +564,7 @@ mod tests {
         editor.delete_word();
         assert_eq!(editor.segments()[1], "");
 
-        let mut editor = Editor::new(TEST_PROGRAMS);
+        let mut editor = fixture();
         typed(&mut editor, "hello world  ");
         editor.delete_word();
         assert_eq!(editor.segments()[0], "hello ");
@@ -499,10 +572,38 @@ mod tests {
 
     #[test]
     fn the_sample_programs_can_be_completed() {
-        let mut editor = Editor::new(PROGRAMS);
+        let mut editor = samples();
         typed(&mut editor, "rob");
         editor.tab();
         assert_eq!(editor.segments().len(), 4);
         assert_eq!(editor.rows().len(), ROWS);
+    }
+
+    #[test]
+    fn enter_gives_the_program_and_its_arguments() {
+        let mut editor = fixture();
+        typed(&mut editor, "xyz");
+        assert_eq!(editor.enter(), None, "a program must match");
+
+        let mut editor = fixture();
+        typed(&mut editor, "co");
+        assert_eq!(editor.enter(), Some((2, vec![String::new()])));
+        assert_eq!(editor.segments()[0], "Code");
+
+        let mut editor = fixture();
+        typed(&mut editor, "ssh");
+        editor.tab();
+        typed(&mut editor, "bu");
+        assert_eq!(
+            editor.enter(),
+            Some((1, vec!["bu".to_owned(), String::new()])),
+            "the completion is not taken"
+        );
+        editor.select(1);
+        assert_eq!(
+            editor.enter(),
+            Some((1, vec!["build01".to_owned(), String::new()])),
+            "a selected suggestion is"
+        );
     }
 }

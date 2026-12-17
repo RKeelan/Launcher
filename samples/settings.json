@@ -1,0 +1,115 @@
+{
+  "programs": [
+    {
+      "name": "Code",
+      "path": "%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe",
+      "arguments": [
+        { "name": "Folder", "kind": "path" }
+      ]
+    },
+    {
+      "name": "Explorer",
+      "path": "%SystemRoot%\\explorer.exe",
+      "arguments": [
+        { "name": "Folder", "kind": "path" }
+      ]
+    },
+    {
+      "name": "ssh",
+      "path": "%SystemRoot%\\System32\\OpenSSH\\ssh.exe",
+      "arguments": [
+        { "name": "Host", "kind": "text" },
+        { "name": "Command", "kind": "text" }
+      ]
+    },
+    {
+      "name": "Terminal",
+      "path": "wt.exe",
+      "arguments": [
+        { "name": "Starting folder", "kind": "path" }
+      ],
+      "commandLine": "-d {Starting folder}"
+    },
+    {
+      "name": "Notepad",
+      "path": "%SystemRoot%\\System32\\notepad.exe",
+      "arguments": [
+        { "name": "File", "kind": "path" }
+      ]
+    },
+    {
+      "name": "WinMerge",
+      "path": "%ProgramFiles%\\WinMerge\\WinMergeU.exe",
+      "arguments": [
+        { "name": "Left", "kind": "path" },
+        { "name": "Right", "kind": "path" }
+      ]
+    },
+    {
+      "name": "Robocopy",
+      "path": "%SystemRoot%\\System32\\robocopy.exe",
+      "arguments": [
+        { "name": "Source", "kind": "path" },
+        { "name": "Destination", "kind": "path" },
+        { "name": "Options", "kind": "text" }
+      ],
+      "commandLine": "{Source} {Destination} {Options}"
+    },
+    {
+      "name": "Firefox",
+      "path": "%ProgramFiles%\\Mozilla Firefox\\firefox.exe",
+      "arguments": [
+        { "name": "Address", "kind": "text" }
+      ]
+    },
+    {
+      "name": "PowerShell",
+      "path": "pwsh.exe",
+      "arguments": [
+        { "name": "Folder", "kind": "path" }
+      ],
+      "commandLine": "-NoExit -WorkingDirectory {Folder}"
+    },
+    {
+      "name": "Edge",
+      "path": "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe",
+      "arguments": [
+        { "name": "Address", "kind": "text" }
+      ]
+    },
+    {
+      "name": "Git Bash",
+      "path": "%ProgramFiles%\\Git\\git-bash.exe",
+      "arguments": [
+        { "name": "Folder", "kind": "path" }
+      ],
+      "commandLine": "--cd={Folder}"
+    },
+    {
+      "name": "Paint",
+      "path": "mspaint.exe",
+      "arguments": [
+        { "name": "File", "kind": "path" }
+      ]
+    },
+    {
+      "name": "VLC",
+      "path": "%ProgramFiles%\\VideoLAN\\VLC\\vlc.exe",
+      "arguments": [
+        { "name": "File", "kind": "path" }
+      ]
+    },
+    {
+      "name": "7-Zip",
+      "path": "%ProgramFiles%\\7-Zip\\7zFM.exe",
+      "arguments": [
+        { "name": "Folder", "kind": "path" }
+      ]
+    },
+    {
+      "name": "Settings",
+      "path": "ms-settings:",
+      "shell": true
+    }
+  ]
+}

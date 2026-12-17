@@ -1,0 +1,283 @@
+{
+  "programs": {
+    "Explorer": {
+      "lastUsed": 1797000100,
+      "arguments": {
+        "Folder": {
+          "C:\\Src\\website": 1797000050,
+          "C:\\Src\\launcher": 1797000049,
+          "C:\\Src\\notes-app": 1797000048,
+          "C:\\Src\\dotfiles": 1797000047,
+          "C:\\Src\\budget-tool": 1797000046,
+          "C:\\Src\\photo-tools": 1797000045,
+          "C:\\Src\\recipes": 1797000044,
+          "C:\\Src\\home-automation": 1797000043,
+          "C:\\Src\\game-jam": 1797000042,
+          "C:\\Src\\blog": 1797000041,
+          "C:\\Src\\cli-tools": 1797000040,
+          "C:\\Src\\scheduler": 1797000039,
+          "C:\\Src\\parser": 1797000038,
+          "C:\\Src\\raytracer": 1797000037,
+          "C:\\Src\\chess-engine": 1797000036,
+          "C:\\Src\\weather-station": 1797000035,
+          "C:\\Src\\invoice-generator": 1797000034,
+          "C:\\Src\\markdown-preview": 1797000033,
+          "C:\\Src\\shader-toy": 1797000032,
+          "C:\\Src\\tiny-http": 1797000031,
+          "D:\\Projects\\Novel": 1797000030,
+          "D:\\Projects\\Garden Plan": 1797000029,
+          "D:\\Projects\\Kitchen Renovation": 1797000028,
+          "D:\\Projects\\Taxes 2026": 1797000027,
+          "D:\\Projects\\Taxes 2025": 1797000026,
+          "D:\\Projects\\Wedding Photos": 1797000025,
+          "D:\\Projects\\Podcast": 1797000024,
+          "D:\\Projects\\Music": 1797000023,
+          "D:\\Projects\\Board Game": 1797000022,
+          "D:\\Projects\\Website Redesign": 1797000021,
+          "D:\\Backup\\Src": 1797000020,
+          "D:\\Backup\\Documents": 1797000019,
+          "D:\\Backup\\Photos": 1797000018,
+          "D:\\Photos\\2026": 1797000017,
+          "D:\\Photos\\2025": 1797000016,
+          "D:\\Photos\\2024": 1797000015,
+          "D:\\Videos\\Holidays": 1797000014,
+          "D:\\Games\\Mods": 1797000013,
+          "C:\\Users\\Public\\Documents": 1797000012,
+          "C:\\Users\\Public\\Downloads": 1797000011,
+          "C:\\Users\\Public\\Pictures": 1797000010,
+          "C:\\Temp": 1797000009,
+          "C:\\Temp\\scratch": 1797000008,
+          "C:\\Tools": 1797000007,
+          "C:\\Tools\\sysinternals": 1797000006,
+          "C:\\Program Files\\Common Files": 1797000005,
+          "C:\\Windows\\System32\\drivers\\etc": 1797000004,
+          "\\\\nas\\media": 1797000003,
+          "\\\\nas\\backups": 1797000002,
+          "\\\\nas\\documents": 1797000001
+        }
+      }
+    },
+    "Code": {
+      "lastUsed": 1797000099,
+      "arguments": {
+        "Folder": {
+          "C:\\Src\\launcher": 1797000020,
+          "C:\\Src\\website": 1797000019,
+          "C:\\Src\\notes-app": 1797000018,
+          "C:\\Src\\dotfiles": 1797000017,
+          "C:\\Src\\budget-tool": 1797000016,
+          "C:\\Src\\photo-tools": 1797000015,
+          "C:\\Src\\recipes": 1797000014,
+          "C:\\Src\\home-automation": 1797000013,
+          "C:\\Src\\game-jam": 1797000012,
+          "C:\\Src\\blog": 1797000011,
+          "C:\\Src\\cli-tools": 1797000010,
+          "C:\\Src\\scheduler": 1797000009,
+          "C:\\Src\\parser": 1797000008,
+          "C:\\Src\\raytracer": 1797000007,
+          "C:\\Src\\chess-engine": 1797000006,
+          "D:\\Projects\\Novel": 1797000005,
+          "D:\\Projects\\Garden Plan": 1797000004,
+          "D:\\Projects\\Website Redesign": 1797000003,
+          "C:\\Temp\\scratch": 1797000002,
+          "C:\\Tools": 1797000001
+        }
+      }
+    },
+    "ssh": {
+      "lastUsed": 1797000098,
+      "arguments": {
+        "Host": {
+          "build01": 1797000020,
+          "build02": 1797000019,
+          "web01": 1797000018,
+          "web02": 1797000017,
+          "db01": 1797000016,
+          "cache01": 1797000015,
+          "monitor01": 1797000014,
+          "pi@garage-pi": 1797000013,
+          "pi@weather-pi": 1797000012,
+          "pi@media-pi": 1797000011,
+          "admin@nas": 1797000010,
+          "admin@router": 1797000009,
+          "deploy@staging": 1797000008,
+          "deploy@production": 1797000007,
+          "git@git.example.com": 1797000006,
+          "ci-runner-01": 1797000005,
+          "dev-vm": 1797000004,
+          "test-vm": 1797000003,
+          "bastion.example.com": 1797000002,
+          "home-server": 1797000001
+        },
+        "Command": {
+          "htop": 1797000020,
+          "journalctl -f": 1797000019,
+          "sudo apt update": 1797000018,
+          "sudo apt upgrade -y": 1797000017,
+          "sudo reboot": 1797000016,
+          "df -h": 1797000015,
+          "du -sh *": 1797000014,
+          "free -m": 1797000013,
+          "uptime": 1797000012,
+          "systemctl status nginx": 1797000011,
+          "systemctl restart nginx": 1797000010,
+          "docker ps": 1797000009,
+          "docker compose up -d": 1797000008,
+          "docker compose logs -f": 1797000007,
+          "tail -f /var/log/syslog": 1797000006,
+          "git pull": 1797000005,
+          "tmux attach": 1797000004,
+          "vcgencmd measure_temp": 1797000003,
+          "zpool status": 1797000002,
+          "nvidia-smi": 1797000001
+        }
+      }
+    },
+    "Terminal": {
+      "lastUsed": 1797000097,
+      "arguments": {
+        "Starting folder": {
+          "C:\\Src\\launcher": 1797000010,
+          "C:\\Src\\website": 1797000009,
+          "C:\\Src\\dotfiles": 1797000008,
+          "C:\\Src\\cli-tools": 1797000007,
+          "C:\\Temp": 1797000006,
+          "C:\\Temp\\scratch": 1797000005,
+          "C:\\Tools": 1797000004,
+          "D:\\Projects\\Podcast": 1797000003,
+          "D:\\Backup\\Src": 1797000002,
+          "\\\\nas\\media": 1797000001
+        }
+      }
+    },
+    "Notepad": {
+      "lastUsed": 1797000096,
+      "arguments": {
+        "File": {
+          "C:\\Users\\Public\\Documents\\todo.txt": 1797000015,
+          "C:\\Users\\Public\\Documents\\shopping.txt": 1797000014,
+          "C:\\Users\\Public\\Documents\\packing-list.md": 1797000013,
+          "C:\\Src\\website\\README.md": 1797000012,
+          "C:\\Src\\launcher\\Cargo.toml": 1797000011,
+          "C:\\Src\\launcher\\docs\\design.md": 1797000010,
+          "C:\\Src\\dotfiles\\.gitconfig": 1797000009,
+          "C:\\Src\\dotfiles\\profile.ps1": 1797000008,
+          "C:\\Src\\recipes\\bread.md": 1797000007,
+          "C:\\Windows\\System32\\drivers\\etc\\hosts": 1797000006,
+          "C:\\Temp\\log.txt": 1797000005,
+          "C:\\Temp\\scratch\\notes.txt": 1797000004,
+          "D:\\Projects\\Novel\\chapter-01.md": 1797000003,
+          "D:\\Projects\\Novel\\outline.md": 1797000002,
+          "D:\\Projects\\Novel\\characters.md": 1797000001
+        }
+      }
+    },
+    "WinMerge": {
+      "lastUsed": 1797000095,
+      "arguments": {
+        "Left": {
+          "C:\\Src\\website": 1797000010,
+          "C:\\Src\\launcher": 1797000009,
+          "C:\\Src\\notes-app": 1797000008,
+          "C:\\Src\\dotfiles": 1797000007,
+          "C:\\Temp\\scratch": 1797000006,
+          "D:\\Projects\\Novel": 1797000005,
+          "D:\\Projects\\Music": 1797000004,
+          "D:\\Photos\\2026": 1797000003,
+          "C:\\Users\\Public\\Documents": 1797000002,
+          "\\\\nas\\documents": 1797000001
+        },
+        "Right": {
+          "D:\\Backup\\Src\\website": 1797000010,
+          "D:\\Backup\\Src\\launcher": 1797000009,
+          "D:\\Backup\\Src\\notes-app": 1797000008,
+          "D:\\Backup\\Src": 1797000007,
+          "C:\\Temp\\restore": 1797000006,
+          "D:\\Backup\\Projects\\Novel": 1797000005,
+          "D:\\Backup\\Music": 1797000004,
+          "D:\\Backup\\Photos\\2026": 1797000003,
+          "D:\\Backup\\Documents": 1797000002,
+          "\\\\nas\\backups\\Documents": 1797000001
+        }
+      }
+    },
+    "Robocopy": {
+      "lastUsed": 1797000094,
+      "arguments": {
+        "Source": {
+          "C:\\Src\\website": 1797000015,
+          "C:\\Src\\launcher": 1797000014,
+          "C:\\Src\\notes-app": 1797000013,
+          "C:\\Src\\dotfiles": 1797000012,
+          "C:\\Src": 1797000011,
+          "C:\\Users\\Public\\Documents": 1797000010,
+          "C:\\Users\\Public\\Pictures": 1797000009,
+          "D:\\Projects\\Novel": 1797000008,
+          "D:\\Projects\\Podcast": 1797000007,
+          "D:\\Photos\\2026": 1797000006,
+          "D:\\Photos\\2025": 1797000005,
+          "D:\\Videos\\Holidays": 1797000004,
+          "G:\\Camera\\DCIM": 1797000003,
+          "\\\\nas\\media": 1797000002,
+          "\\\\nas\\documents": 1797000001
+        },
+        "Destination": {
+          "D:\\Backup\\Src": 1797000015,
+          "D:\\Backup\\Src\\website": 1797000014,
+          "D:\\Backup\\Src\\launcher": 1797000013,
+          "D:\\Backup\\Documents": 1797000012,
+          "D:\\Backup\\Photos": 1797000011,
+          "D:\\Backup\\Photos\\2026": 1797000010,
+          "D:\\Backup\\Projects": 1797000009,
+          "E:\\Archive\\Src": 1797000008,
+          "E:\\Archive\\Photos": 1797000007,
+          "F:\\USB Backup": 1797000006,
+          "F:\\USB Backup\\Src": 1797000005,
+          "\\\\nas\\backups\\Src": 1797000004,
+          "\\\\nas\\backups\\Documents": 1797000003,
+          "\\\\nas\\backups\\Photos": 1797000002,
+          "\\\\nas\\media\\Videos": 1797000001
+        },
+        "Options": {
+          "/MIR /R:1 /W:1": 1797000015,
+          "/E /XO": 1797000014,
+          "/MIR /XD node_modules .git": 1797000013,
+          "/MIR": 1797000012,
+          "/E": 1797000011,
+          "/E /COPY:DAT": 1797000010,
+          "/MOV": 1797000009,
+          "/Z /E": 1797000008,
+          "/E /XF *.tmp": 1797000007,
+          "/E /XD target": 1797000006,
+          "/L /MIR": 1797000005,
+          "/MIR /MT:16": 1797000004,
+          "/E /NP": 1797000003,
+          "/MIR /LOG+:mirror.log": 1797000002,
+          "/E /R:0 /W:0": 1797000001
+        }
+      }
+    },
+    "Firefox": {
+      "lastUsed": 1797000093,
+      "arguments": {
+        "Address": {
+          "https://example.com": 1797000015,
+          "https://example.org": 1797000014,
+          "https://www.wikipedia.org": 1797000013,
+          "https://github.com": 1797000012,
+          "https://github.com/notifications": 1797000011,
+          "https://docs.rs": 1797000010,
+          "https://crates.io": 1797000009,
+          "https://doc.rust-lang.org/std": 1797000008,
+          "https://learn.microsoft.com/windows/win32": 1797000007,
+          "https://developer.mozilla.org": 1797000006,
+          "https://www.openstreetmap.org": 1797000005,
+          "https://weather.gc.ca": 1797000004,
+          "https://www.cbc.ca/news": 1797000003,
+          "http://localhost:3000": 1797000002,
+          "http://localhost:8080": 1797000001
+        }
+      }
+    }
+  }
+}

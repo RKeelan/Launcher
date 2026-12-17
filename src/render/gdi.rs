@@ -207,8 +207,7 @@ impl Canvas for GdiCanvas<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::Editor;
-    use crate::samples::PROGRAMS;
+    use crate::samples;
     use crate::ui::{self, HEIGHT, Theme, WIDTH};
     use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
 
@@ -217,7 +216,7 @@ mod tests {
         let (width, height) = (WIDTH as i32, HEIGHT as i32);
         let mut gdi = Gdi::create(HWND::default(), &mut |_| {}).unwrap();
         let theme = Theme::new(false);
-        let mut editor = Editor::new(PROGRAMS);
+        let mut editor = samples::editor();
         editor.type_char('c');
         // SAFETY: the screen DC is released, and the memory DC and bitmap
         // deleted, before the test ends.

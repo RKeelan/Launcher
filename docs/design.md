@@ -11,7 +11,7 @@ It is written in Rust against the Win32 API directly, with no GUI framework. It 
 * A program takes any number of arguments, each completed from its own history, most recent first. A path argument also completes from the file system. Tab accepts each argument and moves on to the next.
 * Enter starts the program and closes the window. Escape, or clicking outside the window, closes it without starting anything.
 * Every wait is under 100 ms: the window appearing, each keystroke's suggestions, and the window closing after Enter.
-* The programs are listed in a JSON settings file.
+* The programs are listed in a JSON settings file, which the user fills in.
 
 ## Language and toolkit
 
@@ -54,7 +54,7 @@ The input line is drawn by the launcher rather than being a Win32 `EDIT` control
 
 * Tab accepts the current segment and moves to the next argument, drawing a divider. It takes the selected suggestion if that starts with the typed text or was chosen with Up or Down, and otherwise the text as typed. In the last argument, Tab accepts it and stays.
 * Shift+Tab, or Backspace in an empty segment, goes back one segment. Accepting a different program clears the arguments; accepting the same one again keeps them.
-* Up and Down move through the list, and Right accepts the grey completion. Enter starts the program with the arguments as they stand, and Escape closes. Ctrl+Backspace deletes a word or path component, and Ctrl+V pastes.
+* Up and Down move through the list, and Right accepts the grey completion. Enter starts the program with the arguments as they stand: in the program segment it takes the program Tab would, and in an argument it takes a suggestion only if it was selected with Up or Down, so a typed value is never replaced by a completion the user didn't pick. Escape closes. Ctrl+Backspace deletes a word or path component, and Ctrl+V pastes.
 * As the line fills, the segments other than the current one are shortened so that it keeps its full text: first a path to its last component behind an ellipsis, so `D:\Projects\Notes` becomes `…\Notes`, then any segment to its last few characters. The current segment is shortened, keeping its end, only when nothing else is left to shorten.
 * Program names are matched case-insensitively by prefix, then by substring, and ranked by when the program was last started.
 * Arguments are matched by prefix and by substring of any path component, so "notes" finds `D:\Projects\Notes`, and ranked by recency. Each argument of each program has its own history, so a copy's source and destination are suggested separately.
@@ -64,19 +64,19 @@ History is small (hundreds of entries at most), so matching is a linear scan on 
 
 ### Starting the program
 
-The program is started with `CreateProcessW` and the launcher exits without waiting for it. Each settings entry names an executable rather than a shell command, so VS Code is started as `Code.exe` and not through `code.cmd`, which would open a console window and start `cmd.exe` first. An entry can opt into `ShellExecuteExW` instead, for documents, URLs and Store apps.
+The program is started with `CreateProcessW`, in the user's profile folder, and the launcher exits without waiting for it. `CreateProcessW` looks for an executable named without a folder in the system folders and on `PATH`, so a bare name such as `notepad.exe` works. Each settings entry names an executable rather than a shell command, so VS Code is started as `Code.exe` and not through `code.cmd`, which would open a console window and start `cmd.exe` first. An entry can opt into `ShellExecuteExW` instead, for documents, URLs and Store apps.
 
-The window is hidden before the history is written, so the user sees it close at once.
+The program is started while the launcher still has the foreground, so Windows lets the program take it. Then the window is hidden, and only then is the history read again and written, so the user sees the window close at once, and a second launcher that closed in the meantime keeps its entry. If the program can't be started, a message box says why.
 
 ### Settings and history
 
-Settings are in `%APPDATA%\Launcher\settings.json`, which is created with an entry for VS Code on first run if it doesn't exist:
+Settings are in `%APPDATA%\Launcher\settings.json`. If it doesn't exist, it is created with no programs, and the list says to add them there. An entry for VS Code looks like this:
 
 ```json
 {
   "programs": [
     {
-      "name": "Code",
+      "name": "code",
       "path": "%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe",
       "arguments": [
         { "name": "Folder", "kind": "path" }
@@ -104,9 +104,31 @@ A program with several arguments lists them in the order they are typed:
 
 * `path` may use environment variables.
 * `arguments` lists the argument slots in order. Each has a `name`, shown above the suggestion list and used in the command line, and a `kind`: `path` (history and file system) or `text` (history only). A program with no arguments starts at once on Enter from the program name.
-* `commandLine` is the command-line template. Each `{name}` is replaced by that argument: a path quoted if needed, text as typed, so one text argument can hold several options. An empty argument is replaced by nothing. The template allows fixed flags, such as `--new-window {Folder}`.
+* `commandLine` is the command-line template. Each `{name}` is replaced by that argument: a path quoted if needed, text as typed, so one text argument can hold several options. An empty argument is replaced by nothing. The template allows fixed flags, such as `--new-window {Folder}`. Without a template, the arguments are passed in order.
+* `shell`, if `true`, starts the program with `ShellExecuteExW`, so `path` can be a document, a URL or a protocol such as `ms-settings:`.
+* Program names must be unique, ignoring case, and so must each program's argument names. A settings file that can't be read, or breaks these rules, is reported in a message box and the launcher exits.
 
-History is in `%LOCALAPPDATA%\Launcher\history.json`: for each program, and for each of its arguments, the values used with the time each was last used. Paths are stored with `~` expanded and compared case-insensitively, so one folder reached by two spellings is one entry. Writes go to a temporary file which is then renamed over the old one, so a crash can't leave the history empty.
+History is in `%LOCALAPPDATA%\Launcher\history.json`: for each program, when it was last started, and for each of its arguments, the values used with the time each was last used, in seconds since 1970:
+
+```json
+{
+  "programs": {
+    "code": {
+      "lastUsed": 1797000100,
+      "arguments": {
+        "Folder": {
+          "C:\\Src\\launcher": 1797000100,
+          "D:\\Projects\\Notes": 1797000040
+        }
+      }
+    }
+  }
+}
+```
+
+Program and argument names are matched ignoring case, so changing only the case of a name in the settings keeps its history. Paths are stored with `~` expanded and compared case-insensitively, so one folder reached by two spellings is one entry. Each argument keeps its 500 most recent values. Writes go to a temporary file which is then renamed over the old one, so a crash can't leave the history empty. A history file that can't be read leaves the suggestions empty and is not overwritten.
+
+Setting the environment variable `LAUNCHER_DATA` to a folder makes the launcher read and write both files there instead. The repository's `samples` folder holds sample settings and history, which the tests and `tools/measure-startup.ps1` use.
 
 A later addition could seed VS Code's history from its own list of recent folders, which it keeps in an SQLite database under `%APPDATA%\Code\User\globalStorage`. Reading that at start-up would cost time, so it would be an import command rather than something done on every run.
 

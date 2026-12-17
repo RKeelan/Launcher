@@ -5,12 +5,13 @@ each keystroke.
 
 .DESCRIPTION
 Builds the release executable with the chosen renderer, then starts it
-repeatedly with LAUNCHER_TIMING=1. Each run waits for the first frame, then
-closes the window. With -Keys, each run also types a short sequence into the
-window and measures each keystroke to the end of its repaint. Keys go through
-SendInput while the launcher's window is in the foreground; otherwise, as when
-Windows doesn't let it take the foreground, they are posted to the window, so
-they never reach another program.
+repeatedly with LAUNCHER_TIMING=1, reading the sample settings and history in
+samples/. Each run waits for the first frame, then closes the window. With
+-Keys, each run also types a short sequence into the window and measures each
+keystroke to the end of its repaint. Keys go through SendInput while the
+launcher's window is in the foreground; otherwise, as when Windows doesn't let
+it take the foreground, they are posted to the window, so they never reach
+another program.
 
 The launcher appends its times to launcher-timing.log in the temporary
 folder; the script clears that log first and prints the minimum, median and
@@ -48,6 +49,9 @@ $repo = Split-Path -Parent $PSScriptRoot
 $targetDir = Join-Path $repo "target\measure\$Renderer"
 $exe = Join-Path $targetDir 'release\launcher.exe'
 $log = Join-Path ([IO.Path]::GetTempPath()) 'launcher-timing.log'
+# The sample settings and history, so every run offers the same suggestions.
+# The script never presses Enter, so the launcher never writes to them.
+$samples = Join-Path $repo 'samples'
 
 $features = if ($Renderer -eq 'direct2d') { @('--features', 'direct2d') } else { @() }
 # Built from the repository, so Cargo reads its .cargo/config.toml, which links
@@ -208,7 +212,8 @@ function Wait-Startup([int]$processId) {
 
 function Start-Launcher {
     $env:LAUNCHER_TIMING = '1'
-    try { Start-Process -FilePath $exe -PassThru } finally { Remove-Item Env:LAUNCHER_TIMING }
+    $env:LAUNCHER_DATA = $samples
+    try { Start-Process -FilePath $exe -PassThru } finally { Remove-Item Env:LAUNCHER_TIMING, Env:LAUNCHER_DATA }
 }
 
 function Stop-Launcher($process, [IntPtr]$hwnd) {
