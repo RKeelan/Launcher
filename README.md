@@ -1,0 +1,22 @@
+# Launcher
+
+[![CI](https://github.com/RKeelan/Launcher/actions/workflows/ci.yml/badge.svg)](https://github.com/RKeelan/Launcher/actions/workflows/ci.yml)
+
+Launcher is a keyboard launcher for Windows. Press the Windows key, type "launch", pick a program, then pick its arguments from a list sorted by how recently they were used. For example, it opens VS Code in a folder used yesterday in a few keystrokes. It is built to open in under 100 ms, and it closes as soon as it has started the program.
+
+Launcher is at an early stage, and does not do this yet. [docs/design.md](docs/design.md) describes the design and the plan for building it.
+
+## Developing Launcher
+
+Launcher is a native Win32 program written in Rust. Building it needs the stable Rust toolchain and the Windows SDK's resource compiler, which comes with the Visual Studio C++ build tools; measuring test coverage also needs [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov).
+
+- `cargo build` builds it, and `cargo run` runs it. `cargo build --release` builds the optimized executable, with the C runtime linked statically.
+- `cargo test` runs the tests.
+- `cargo llvm-cov --all-targets --fail-under-lines 75` runs the tests and fails if they cover less than 75% of lines, as CI does.
+- `cargo fmt` formats the code, and `cargo clippy --all-targets -- -D warnings` lints it.
+
+CI runs on pull requests and on demand, on Windows.
+
+## Licence
+
+Launcher is released under the [MIT licence](LICENSE).

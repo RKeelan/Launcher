@@ -1,0 +1,26 @@
+[package]
+name = "launcher"
+version = "0.1.0"
+edition = "2024"
+authors = ["RKeelan"]
+description = "A keyboard launcher for Windows that starts a program with arguments picked from its recent history"
+repository = "https://github.com/RKeelan/Launcher"
+license = "MIT"
+publish = false
+
+[build-dependencies]
+embed-resource = "3.0.12"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
