@@ -14,6 +14,8 @@ Launcher is a native Win32 program written in Rust. Building it needs the stable
 - `cargo test` runs the tests.
 - `cargo llvm-cov --all-targets --fail-under-lines 75` runs the tests and fails if they cover less than 75% of lines, as CI does.
 - `cargo fmt` formats the code, and `cargo clippy --all-targets -- -D warnings` lints it.
+- `cargo build --release --features direct2d` builds a version that draws with Direct2D and DirectWrite instead of GDI, for comparison.
+- Setting the environment variable `LAUNCHER_TIMING=1` makes the launcher append its start-up and keystroke-to-paint times to `launcher-timing.log` in the temporary folder. `tools/measure-startup.ps1` builds the release executable, starts it repeatedly with timing on, and prints the minimum, median and 95th percentile of each measure; `Get-Help tools/measure-startup.ps1` describes its options.
 
 CI runs on pull requests and on demand, on Windows.
 
