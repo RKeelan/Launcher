@@ -7,8 +7,8 @@ It is written in Rust against the Win32 API directly, with no GUI framework. It 
 ## Requirements
 
 * Start it from the Start menu by typing "launch". The window appears centred on the monitor holding the mouse cursor, with no frame, and has the keyboard focus.
-* The first field completes a program name from those in the settings file. Tab accepts the completion and moves to the second field.
-* The second field completes the arguments from the program's history, most recent first. For a program whose argument is a path, it also completes from the file system.
+* The window has one input line. It starts with the program name, completed from those in the settings file. Tab accepts the completion and moves on to the program's first argument, in the same line.
+* A program takes any number of arguments, each completed from its own history, most recent first. A path argument also completes from the file system. Tab accepts each argument and moves on to the next.
 * Enter starts the program and closes the window. Escape, or clicking outside the window, closes it without starting anything.
 * Every wait is under 100 ms: the window appearing, each keystroke's suggestions, and the window closing after Enter.
 * The programs are listed in a JSON settings file.
@@ -34,7 +34,7 @@ What keeps the cold start short:
 
 * A release build with LTO, `panic = "abort"`, and the C runtime linked statically, so no `vcruntime` DLL is loaded.
 * No argument parser and no logging framework at start-up. The only work before the first paint is reading two small JSON files and creating the window.
-* GDI for drawing, with ClearType text. Direct2D creates a Direct3D device behind its render target, which costs more than the whole frame is worth here. If GDI's text looks noticeably worse than DirectWrite's, Direct2D is measured instead.
+* GDI for drawing, with ClearType text. Direct2D creates a Direct3D device behind its render target, which costs more than the whole frame is worth here: on a test machine, creating the render target took about 200 ms, against about 28 ms from process creation to GDI's first frame, and DirectWrite's text is not noticeably better at this size.
 * A per-monitor DPI-aware manifest (PerMonitorV2), so Windows doesn't scale the window as a bitmap.
 
 The expected time from process start to the first painted frame is 30–50 ms, and from a keystroke to the repainted list well under a frame.
@@ -50,11 +50,14 @@ The part of the path the launcher doesn't control is Windows Search, between typ
 
 ### Input and completion
 
-The two fields are drawn by the launcher rather than being Win32 `EDIT` controls, because the completion is shown inline: the rest of the top suggestion appears as grey text after the cursor, and Tab or Right at the end of the field accepts it. A list of up to about eight suggestions sits below the fields.
+The input line is drawn by the launcher rather than being a Win32 `EDIT` control, because it is split into segments and completes inline. The first segment is the program name, in the accent colour; each argument follows in a segment of its own, after a thin vertical divider. The rest of the top suggestion appears as grey text after the caret, which is always at the end of the current segment. A list of up to about eight suggestions for the current segment sits below the line, headed by the argument's name and position, such as "Destination, argument 2 of 3".
 
-* Keys: Up and Down move through the list, Tab accepts and moves to the arguments, Shift+Tab goes back to the program, Enter starts the program with the selection, Escape closes. Ctrl+Backspace deletes a word, and Ctrl+V pastes.
+* Tab accepts the current segment and moves to the next argument, drawing a divider. It takes the selected suggestion if that starts with the typed text or was chosen with Up or Down, and otherwise the text as typed. In the last argument, Tab accepts it and stays.
+* Shift+Tab, or Backspace in an empty segment, goes back one segment. Accepting a different program clears the arguments; accepting the same one again keeps them.
+* Up and Down move through the list, and Right accepts the grey completion. Enter starts the program with the arguments as they stand, and Escape closes. Ctrl+Backspace deletes a word or path component, and Ctrl+V pastes.
+* As the line fills, the segments other than the current one are shortened so that it keeps its full text: first a path to its last component behind an ellipsis, so `D:\Projects\Notes` becomes `…\Notes`, then any segment to its last few characters. The current segment is shortened, keeping its end, only when nothing else is left to shorten.
 * Program names are matched case-insensitively by prefix, then by substring, and ranked by when the program was last started.
-* Arguments are matched by prefix and by substring of any path component, so "notes" finds `D:\Projects\Notes`, and ranked by recency.
+* Arguments are matched by prefix and by substring of any path component, so "notes" finds `D:\Projects\Notes`, and ranked by recency. Each argument of each program has its own history, so a copy's source and destination are suggested separately.
 * For a path argument, once the text looks like a path (it has a separator, a drive letter or a leading `~`), the entries of the directory typed so far are added after the history matches. Directories are listed on a worker thread and the results posted back to the window, so a slow drive, such as a network share, never delays a keystroke. A typed `~` expands to the user's profile.
 
 History is small (hundreds of entries at most), so matching is a linear scan on every keystroke; nothing needs an index.
@@ -75,18 +78,35 @@ Settings are in `%APPDATA%\Launcher\settings.json`, which is created with an ent
     {
       "name": "Code",
       "path": "%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe",
-      "args": "{0}",
-      "argument": "path"
+      "arguments": [
+        { "name": "Folder", "kind": "path" }
+      ],
+      "commandLine": "{Folder}"
     }
   ]
 }
 ```
 
-* `path` may use environment variables.
-* `args` is the command-line template, with `{0}` replaced by the argument, quoted if needed. It allows fixed flags, such as `--new-window {0}`.
-* `argument` is `path` (history and file system), `text` (history only) or `none` (starts the program at once on Enter from the first field).
+A program with several arguments lists them in the order they are typed:
 
-History is in `%LOCALAPPDATA%\Launcher\history.json`: for each program, its arguments with the time each was last used. Paths are stored with `~` expanded and compared case-insensitively, so one folder reached by two spellings is one entry. Writes go to a temporary file which is then renamed over the old one, so a crash can't leave the history empty.
+```json
+{
+  "name": "Robocopy",
+  "path": "%SystemRoot%\\System32\\robocopy.exe",
+  "arguments": [
+    { "name": "Source", "kind": "path" },
+    { "name": "Destination", "kind": "path" },
+    { "name": "Options", "kind": "text" }
+  ],
+  "commandLine": "{Source} {Destination} {Options}"
+}
+```
+
+* `path` may use environment variables.
+* `arguments` lists the argument slots in order. Each has a `name`, shown above the suggestion list and used in the command line, and a `kind`: `path` (history and file system) or `text` (history only). A program with no arguments starts at once on Enter from the program name.
+* `commandLine` is the command-line template. Each `{name}` is replaced by that argument: a path quoted if needed, text as typed, so one text argument can hold several options. An empty argument is replaced by nothing. The template allows fixed flags, such as `--new-window {Folder}`.
+
+History is in `%LOCALAPPDATA%\Launcher\history.json`: for each program, and for each of its arguments, the values used with the time each was last used. Paths are stored with `~` expanded and compared case-insensitively, so one folder reached by two spellings is one entry. Writes go to a temporary file which is then renamed over the old one, so a crash can't leave the history empty.
 
 A later addition could seed VS Code's history from its own list of recent folders, which it keeps in an SQLite database under `%APPDATA%\Code\User\globalStorage`. Reading that at start-up would cost time, so it would be an import command rather than something done on every run.
 
@@ -97,7 +117,7 @@ A later addition could seed VS Code's history from its own list of recent folder
 ## Plan
 
 * Spike: a window that opens, draws a text field and a list of fifty strings, and closes on Escape. Measure from process creation to the end of the first `WM_PAINT`, cold and warm, with GDI and with Direct2D, and the keystroke-to-paint time. Go on if the cold figure is under 100 ms with room to spare.
-* Settings, the program field and starting a program.
-* The arguments field with history.
+* Settings, the program segment and starting a program.
+* The argument segments with history.
 * File-system completion on the worker thread.
 * Install and uninstall, and a release on GitHub.
