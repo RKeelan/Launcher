@@ -332,7 +332,7 @@ fn paint_field(editor: &Editor, theme: &Theme, scale: f32, field: Rect, canvas: 
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::samples::PROGRAMS;
+    use crate::samples;
 
     /// A canvas that records what is drawn, measuring text at half the font
     /// size per character.
@@ -373,7 +373,7 @@ pub mod tests {
 
     #[test]
     fn the_empty_line_shows_the_first_program_as_its_completion() {
-        let editor = Editor::new(PROGRAMS);
+        let editor = samples::editor();
         let theme = Theme::new(false);
         let mut canvas = Recorder::default();
         paint(&editor, &theme, 1.0, WIDTH, &mut canvas);
@@ -389,7 +389,7 @@ pub mod tests {
 
     #[test]
     fn segments_are_drawn_with_dividers_and_the_match_in_bold() {
-        let mut editor = Editor::new(PROGRAMS);
+        let mut editor = samples::editor();
         for c in "rob".chars() {
             editor.type_char(c);
         }
@@ -424,7 +424,7 @@ pub mod tests {
 
     #[test]
     fn nothing_matching_says_so() {
-        let mut editor = Editor::new(PROGRAMS);
+        let mut editor = samples::editor();
         for c in "zzz".chars() {
             editor.type_char(c);
         }
@@ -437,16 +437,15 @@ pub mod tests {
 
     #[test]
     fn an_empty_argument_with_no_history_shows_a_placeholder() {
-        use crate::samples::{Kind, Program, Slot};
-        const ONE: &[Program] = &[Program {
-            name: "Tool",
-            slots: &[Slot {
-                name: "Value",
-                kind: Kind::Text,
-                history: &[],
-            }],
-        }];
-        let mut editor = Editor::new(ONE);
+        use crate::history::History;
+        use crate::settings::Settings;
+        let settings = Settings::parse(
+            r#"{"programs": [{"name": "Tool", "path": "tool.exe",
+                "arguments": [{"name": "Value", "kind": "text"}]}]}"#,
+        )
+        .unwrap();
+        let history = History::default();
+        let mut editor = Editor::new(&settings.programs, &history);
         editor.tab();
         let theme = Theme::new(false);
         let mut canvas = Recorder::default();
@@ -457,7 +456,7 @@ pub mod tests {
 
     #[test]
     fn long_lines_are_shortened_to_fit() {
-        let mut editor = Editor::new(PROGRAMS);
+        let mut editor = samples::editor();
         for c in "wi".chars() {
             editor.type_char(c);
         }

@@ -4,9 +4,14 @@
 #![windows_subsystem = "windows"]
 
 mod editor;
+mod files;
+mod history;
+mod launch;
 mod matching;
 mod render;
+#[cfg(test)]
 mod samples;
+mod settings;
 mod shorten;
 mod timing;
 mod ui;

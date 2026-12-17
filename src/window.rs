@@ -22,16 +22,20 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, IDC_ARROW,
-    LoadCursorW, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE,
-    WM_ACTIVATE, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT,
-    WM_SETTINGCHANGE, WM_SIZE, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
+    LoadCursorW, MB_ICONERROR, MB_OK, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
+    SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_CLOSE,
+    WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE,
+    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
-use windows::core::{BOOL, PCWSTR, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 use crate::editor::Editor;
+use crate::files::Files;
+use crate::history::{self, History};
+use crate::launch;
 use crate::render::{Active, Renderer};
-use crate::samples::PROGRAMS;
+use crate::settings::{Program, Settings};
 use crate::timing::Timing;
 use crate::ui::{self, HEIGHT, Theme, WIDTH};
 
@@ -44,7 +48,11 @@ const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Theme
 /// The window's state, reached from the window procedure. One window per
 /// thread.
 struct App {
+    programs: &'static [Program],
     editor: Editor<'static>,
+    /// The program started, by index, and the values of its arguments, to
+    /// be recorded in the history once the window has closed.
+    started: Option<(usize, Vec<String>)>,
     theme: Theme,
     dpi: u32,
     renderer: Active,
@@ -61,13 +69,32 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
-/// Opens the window, runs it until it closes, and writes the timing log if
-/// timing is on.
+/// Reads the settings and history, opens the window and runs it until it
+/// closes, then records any program started in the history and writes the
+/// timing log if timing is on.
 pub fn run(mut timing: Option<Timing>) {
     if let Some(t) = &mut timing {
         t.mark("main");
     }
-    let Ok(hwnd) = open(timing) else {
+    let files = Files::from_env();
+    let settings = match Settings::load(&files.settings) {
+        Ok(settings) => settings,
+        Err(error) => {
+            let path = files.settings.display();
+            show_error(&format!("Could not read {path}.\n\n{error}"));
+            return;
+        }
+    };
+    // A history that can't be read leaves the suggestions empty, and isn't
+    // overwritten.
+    let history = History::load(&files.history).unwrap_or_default();
+    if let Some(t) = &mut timing {
+        t.mark("files");
+    }
+    // Both live until the process exits.
+    let settings: &'static Settings = Box::leak(Box::new(settings));
+    let history: &'static History = Box::leak(Box::new(history));
+    let Ok(hwnd) = open(timing, &settings.programs, history) else {
         return;
     };
     // SAFETY: the window is live; failures leave it hidden or in the
@@ -97,14 +124,34 @@ pub fn run(mut timing: Option<Timing>) {
             DispatchMessageW(&message);
         }
     }
-    let app = APP.with(|cell| cell.borrow_mut().take());
-    if let Some(timing) = app.and_then(|app| app.timing) {
+    let Some(app) = APP.with(|cell| cell.borrow_mut().take()) else {
+        return;
+    };
+    if let Some((index, values)) = app.started {
+        // Read again, so a launcher closed meanwhile keeps its entry.
+        if let Ok(mut history) = History::load(&files.history) {
+            history.record(&settings.programs[index], &values, history::now());
+            let _ = history.save(&files.history);
+        }
+    }
+    if let Some(timing) = app.timing {
         Timing::write(&timing.key_lines());
     }
 }
 
+/// Shows an error in a message box.
+fn show_error(text: &str) {
+    let text = HSTRING::from(text);
+    // SAFETY: the strings are live and null-terminated.
+    unsafe { MessageBoxW(None, &text, w!("Launcher"), MB_OK | MB_ICONERROR) };
+}
+
 /// Creates the window, hidden, and its state.
-fn open(mut timing: Option<Timing>) -> windows::core::Result<HWND> {
+fn open(
+    mut timing: Option<Timing>,
+    programs: &'static [Program],
+    history: &'static History,
+) -> windows::core::Result<HWND> {
     // SAFETY: a null module name means this executable.
     let instance = unsafe { GetModuleHandleW(None) }?;
     let class = WNDCLASSEXW {
@@ -171,7 +218,9 @@ fn open(mut timing: Option<Timing>) -> windows::core::Result<HWND> {
         t.mark("renderer");
     }
     let app = App {
-        editor: Editor::new(PROGRAMS),
+        programs,
+        editor: Editor::new(programs, history),
+        started: None,
         theme: Theme::new(dark),
         dpi,
         renderer,
@@ -290,8 +339,12 @@ impl App {
             WM_KEYDOWN => {
                 let ctrl = key_pressed(VK_CONTROL);
                 match VIRTUAL_KEY(wparam.0 as u16) {
-                    VK_ESCAPE | VK_RETURN => {
+                    VK_ESCAPE => {
                         close(hwnd);
+                        false
+                    }
+                    VK_RETURN => {
+                        self.start(hwnd);
                         false
                     }
                     VK_TAB if key_pressed(VK_SHIFT) => self.editor.back(),
@@ -367,6 +420,30 @@ impl App {
             }
         }
         Some(LRESULT(0))
+    }
+
+    /// Starts the program on the input line, if one matches, and closes the
+    /// window. The program is started while the launcher still has the
+    /// foreground, so it can take it.
+    fn start(&mut self, hwnd: HWND) {
+        let Some((index, values)) = self.editor.enter() else {
+            return;
+        };
+        let program = &self.programs[index];
+        let home = std::env::var("USERPROFILE").ok();
+        let values = launch::resolve(program, &values, home.as_deref());
+        let result = launch::start(program, &values);
+        // SAFETY: the window is live.
+        let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+        match result {
+            Ok(()) => self.started = Some((index, values)),
+            Err(error) => show_error(&format!(
+                "Could not start {}.\n\n{}",
+                program.name,
+                error.message()
+            )),
+        }
+        close(hwnd);
     }
 
     fn paint(&mut self, hwnd: HWND) {
@@ -445,7 +522,8 @@ mod tests {
 
     #[test]
     fn keystrokes_edit_the_line() {
-        let hwnd = open(Some(Timing::start())).unwrap();
+        let (settings, history) = crate::samples::load();
+        let hwnd = open(Some(Timing::start()), &settings.programs, history).unwrap();
         for c in "rob".encode_utf16() {
             send(hwnd, WM_CHAR, c as usize);
         }
@@ -479,6 +557,29 @@ mod tests {
             app.timing.as_ref().unwrap().key_lines().len()
         });
         assert_eq!(keys, 1, "keystrokes since the last paint count as one");
+        // SAFETY: the window is live.
+        unsafe { DestroyWindow(hwnd) }.unwrap();
+        APP.with(|cell| cell.borrow_mut().take());
+    }
+
+    #[test]
+    fn enter_starts_the_program() {
+        let settings = Settings::parse(
+            r#"{"programs": [{"name": "Command Prompt", "path": "%SystemRoot%\\System32\\cmd.exe",
+                "arguments": [{"name": "Command", "kind": "text"}],
+                "commandLine": "/c {Command}"}]}"#,
+        )
+        .unwrap();
+        let settings: &'static Settings = Box::leak(Box::new(settings));
+        let history: &'static History = Box::leak(Box::default());
+        let hwnd = open(None, &settings.programs, history).unwrap();
+        send(hwnd, WM_KEYDOWN, VK_TAB.0 as usize);
+        for c in "rem".encode_utf16() {
+            send(hwnd, WM_CHAR, c as usize);
+        }
+        send(hwnd, WM_KEYDOWN, VK_RETURN.0 as usize);
+        let started = APP.with(|cell| cell.borrow_mut().as_mut().unwrap().started.take());
+        assert_eq!(started, Some((0, vec!["rem".to_owned()])));
         // SAFETY: the window is live.
         unsafe { DestroyWindow(hwnd) }.unwrap();
         APP.with(|cell| cell.borrow_mut().take());
