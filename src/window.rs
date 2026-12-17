@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     DWMWINDOWATTRIBUTE, DwmFlush, DwmSetWindowAttribute,
@@ -13,12 +13,14 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
     UpdateWindow,
 };
+use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_RIGHT,
-    VK_SHIFT, VK_TAB, VK_UP,
+    VK_SHIFT, VK_TAB, VK_UP, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, IDC_ARROW,
@@ -44,6 +46,9 @@ const CLASS: PCWSTR = w!("Launcher");
 /// Where Windows keeps the light or dark setting for apps, under
 /// `HKEY_CURRENT_USER`.
 const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+
+/// The clipboard format of UTF-16 text.
+const CF_UNICODETEXT: u32 = 13;
 
 /// The window's state, reached from the window procedure. One window per
 /// thread.
@@ -314,6 +319,42 @@ fn key_pressed(key: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(i32::from(key.0)) < 0 }
 }
 
+/// The text on the clipboard, if it holds any.
+fn clipboard_text(hwnd: HWND) -> Option<String> {
+    // SAFETY: the window is live. Another program holding the clipboard
+    // open makes this fail, which pastes nothing.
+    unsafe { OpenClipboard(Some(hwnd)) }.ok()?;
+    let text = locked_text();
+    // SAFETY: the clipboard was opened above.
+    let _ = unsafe { CloseClipboard() };
+    text
+}
+
+/// The clipboard's Unicode text, read while the clipboard is open.
+fn locked_text() -> Option<String> {
+    // SAFETY: the caller has opened the clipboard.
+    let handle = unsafe { GetClipboardData(CF_UNICODETEXT) }.ok()?;
+    // The clipboard's text is a global memory object.
+    let global = HGLOBAL(handle.0);
+    // SAFETY: the handle came from the clipboard, which owns it while it is
+    // open.
+    let pointer = unsafe { GlobalLock(global) }.cast::<u16>();
+    if pointer.is_null() {
+        return None;
+    }
+    // SAFETY: as above.
+    let units = unsafe { GlobalSize(global) } / size_of::<u16>();
+    // SAFETY: the object is locked, and GlobalSize gives its size, so the
+    // slice is within it.
+    let slice = unsafe { std::slice::from_raw_parts(pointer, units) };
+    let length = slice.iter().position(|&u| u == 0).unwrap_or(units);
+    let text = String::from_utf16_lossy(&slice[..length]);
+    // SAFETY: the object was locked above. GlobalUnlock reports an error
+    // when the lock count reaches zero, which is expected.
+    let _ = unsafe { GlobalUnlock(global) };
+    Some(text)
+}
+
 /// Asks the window to close once the current message is handled.
 fn close(hwnd: HWND) {
     // SAFETY: PostMessageW checks the handle.
@@ -354,6 +395,7 @@ impl App {
                     VK_RIGHT => self.editor.complete(),
                     VK_BACK if ctrl => self.editor.delete_word(),
                     VK_BACK => self.editor.backspace(),
+                    VK_V if ctrl => clipboard_text(hwnd).is_some_and(|t| self.editor.paste(&t)),
                     _ => {
                         self.key_down = Some(at);
                         return None;
