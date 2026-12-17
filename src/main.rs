@@ -7,6 +7,7 @@ mod editor;
 mod files;
 mod history;
 mod launch;
+mod listing;
 mod matching;
 mod render;
 #[cfg(test)]

@@ -5,8 +5,15 @@
 //! segment, taking the selected suggestion if there is one, and moves to the
 //! next; Shift+Tab, or Backspace in an empty segment, goes back one. Enter
 //! gives the program and its arguments as they stand.
+//!
+//! A path argument's suggestions are its history, then the entries of the
+//! directory typed so far, once its listing has been given with
+//! [`Editor::set_listing`].
+
+use std::borrow::Cow;
 
 use crate::history::History;
+use crate::listing::{self, Listing};
 use crate::matching::{self, Found};
 use crate::settings::{Kind, Program};
 
@@ -17,7 +24,7 @@ pub const ROWS: usize = 8;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row<'a> {
     /// The suggestion.
-    pub text: &'a str,
+    pub text: Cow<'a, str>,
     /// The byte range of the typed text in the suggestion.
     pub matched: (usize, usize),
     /// Extra detail shown at the right, such as a program's argument names.
@@ -45,6 +52,8 @@ pub struct Editor<'a> {
     /// Whether the selection was moved with Up or Down since the last edit,
     /// which makes Tab take it even if it doesn't start with the typed text.
     navigated: bool,
+    /// The last directory listed for a path argument.
+    listing: Option<Listing>,
 }
 
 impl<'a> Editor<'a> {
@@ -63,6 +72,7 @@ impl<'a> Editor<'a> {
             current: 0,
             selected: 0,
             navigated: false,
+            listing: None,
         }
     }
 
@@ -106,13 +116,53 @@ impl<'a> Editor<'a> {
         (candidates, found)
     }
 
-    /// The suggestion list.
-    pub fn rows(&self) -> Vec<Row<'a>> {
+    /// The directory the current segment names, as typed, if it is a path
+    /// argument whose text looks like a path.
+    pub fn directory(&self) -> Option<&str> {
+        if !self.is_path(self.current) {
+            return None;
+        }
+        listing::split(&self.segments[self.current]).map(|(directory, _)| directory)
+    }
+
+    /// The directory to list for the current segment, if it hasn't been.
+    pub fn unlisted(&self) -> Option<&str> {
+        let directory = self.directory()?;
+        let listed = self.listing.as_ref().map(|l| l.directory.as_str());
+        (listed != Some(directory)).then_some(directory)
+    }
+
+    /// Keeps `listing` for completing the current segment, if it is of the
+    /// directory the segment names; a listing of a directory the user has
+    /// moved past is dropped. Returns whether it was kept.
+    pub fn set_listing(&mut self, listing: Listing) -> bool {
+        if self.directory() != Some(listing.directory.as_str()) {
+            return false;
+        }
+        self.listing = Some(listing);
+        true
+    }
+
+    /// The listing of the directory the current segment names, with the
+    /// directory and the start of the name as typed.
+    fn listed(&self) -> Option<(&str, &str, &Listing)> {
+        if !self.is_path(self.current) {
+            return None;
+        }
+        let (directory, name) = listing::split(&self.segments[self.current])?;
+        let listing = self.listing.as_ref()?;
+        (listing.directory == directory).then_some((directory, name, listing))
+    }
+
+    /// The suggestion list: the history's matches, then, for a path, the
+    /// matching entries of the directory typed so far that aren't already
+    /// in the list.
+    pub fn rows(&self) -> Vec<Row<'_>> {
         let (candidates, found) = self.found();
-        found
+        let mut rows: Vec<Row<'_>> = found
             .into_iter()
             .map(|f| Row {
-                text: candidates[f.index],
+                text: Cow::Borrowed(candidates[f.index]),
                 matched: (f.start, f.end),
                 note: if self.current == 0 {
                     let arguments = self.programs[self.order[f.index]].arguments.iter();
@@ -122,7 +172,30 @@ impl<'a> Editor<'a> {
                     String::new()
                 },
             })
-            .collect()
+            .collect();
+        if rows.len() < ROWS
+            && let Some((directory, name, listing)) = self.listed()
+        {
+            // Each history row can hide at most one entry, so this many
+            // entries fill the list.
+            for f in matching::rank(name, &listing.names, ROWS) {
+                let entry = &listing.names[f.index];
+                let text = listing::join(directory, entry);
+                if rows.iter().any(|row| listing::same_path(&row.text, &text)) {
+                    continue;
+                }
+                let offset = text.len() - entry.len();
+                rows.push(Row {
+                    text: Cow::Owned(text),
+                    matched: (offset + f.start, offset + f.end),
+                    note: String::new(),
+                });
+                if rows.len() == ROWS {
+                    break;
+                }
+            }
+        }
+        rows
     }
 
     /// The row Tab would take, if any: the selected row, if it starts with
@@ -133,7 +206,7 @@ impl<'a> Editor<'a> {
         let row = rows.get(self.selected)?;
         let typed = &self.segments[self.current];
         let usable =
-            self.current == 0 || self.navigated || matching::prefix_end(row.text, typed).is_some();
+            self.current == 0 || self.navigated || matching::prefix_end(&row.text, typed).is_some();
         usable.then_some(self.selected)
     }
 
@@ -145,11 +218,11 @@ impl<'a> Editor<'a> {
 
     /// The grey completion after the caret: the rest of the selected
     /// suggestion, if it starts with the typed text.
-    pub fn ghost(&self) -> &'a str {
+    pub fn ghost(&self) -> String {
         let rows = self.rows();
         rows.get(self.selected)
-            .and_then(|row| matching::ghost(&self.segments[self.current], row.text))
-            .unwrap_or("")
+            .and_then(|row| matching::ghost(&self.segments[self.current], &row.text))
+            .map_or_else(String::new, str::to_owned)
     }
 
     /// The heading above the suggestion list.
@@ -266,15 +339,15 @@ impl<'a> Editor<'a> {
     }
 
     /// The text of the row Tab would take, if any.
-    fn chosen_text(&self) -> Option<&'a str> {
+    fn chosen_text(&self) -> Option<String> {
         let index = self.chosen()?;
-        Some(self.rows()[index].text)
+        Some(self.rows()[index].text.to_string())
     }
 
     /// Puts `chosen` into the current segment. In the program segment, a
     /// program must be chosen, and choosing a different one clears the
     /// arguments.
-    fn accept(&mut self, chosen: Option<&'a str>) -> bool {
+    fn accept(&mut self, chosen: Option<String>) -> bool {
         if self.current == 0 {
             let Some(name) = chosen else {
                 return false;
@@ -297,9 +370,9 @@ impl<'a> Editor<'a> {
                 self.segments
                     .resize(1 + program.arguments.len(), String::new());
             }
-            self.segments[0] = name.to_owned();
+            self.segments[0] = name;
         } else if let Some(text) = chosen {
-            self.segments[self.current] = text.to_owned();
+            self.segments[self.current] = text;
         }
         true
     }
@@ -336,15 +409,15 @@ impl<'a> Editor<'a> {
 
     /// Takes the grey completion into the current segment.
     pub fn complete(&mut self) -> bool {
-        let rows = self.rows();
-        match rows.get(self.selected) {
-            Some(row) if !self.ghost().is_empty() => {
-                self.segments[self.current] = row.text.to_owned();
-                self.edited();
-                true
-            }
-            _ => false,
+        let ghost = self.ghost();
+        if ghost.is_empty() {
+            return false;
         }
+        let rows = self.rows();
+        let text = rows[self.selected].text.to_string();
+        self.segments[self.current] = text;
+        self.edited();
+        true
     }
 
     /// Moves the selection by `step` rows, wrapping at either end. The first
@@ -628,6 +701,99 @@ mod tests {
             r"C:\Program Files\App",
             "a path loses its quotes and spaces"
         );
+    }
+
+    fn listing(directory: &str, names: &[&str]) -> Listing {
+        Listing {
+            directory: directory.to_owned(),
+            names: names.iter().map(|&n| n.to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_path_lists_the_directory_typed_so_far() {
+        let mut editor = fixture();
+        assert_eq!(editor.directory(), None, "the program segment isn't a path");
+        editor.tab();
+        typed(&mut editor, "Src");
+        assert_eq!(editor.directory(), None, "nor is text with no separator");
+        editor.delete_word();
+        typed(&mut editor, r"C:\Src\");
+        assert_eq!(editor.directory(), Some(r"C:\Src\"));
+        assert_eq!(editor.unlisted(), Some(r"C:\Src\"));
+
+        let mut editor = fixture();
+        typed(&mut editor, "ssh");
+        editor.tab();
+        typed(&mut editor, r"C:\");
+        assert_eq!(editor.directory(), None, "a text argument isn't a path");
+        assert!(!editor.set_listing(listing(r"C:\", &["Src"])));
+    }
+
+    #[test]
+    fn entries_follow_the_history_without_repeating_it() {
+        let mut editor = fixture();
+        editor.tab();
+        typed(&mut editor, r"C:\Src\");
+        assert!(
+            !editor.set_listing(listing(r"C:\", &["Src"])),
+            "a listing of another directory is stale"
+        );
+        let names = ["Launcher", "notes", "website", "zeta"];
+        assert!(editor.set_listing(listing(r"C:\Src\", &names)));
+        assert_eq!(editor.unlisted(), None);
+        let texts = |editor: &Editor| -> Vec<String> {
+            editor.rows().iter().map(|r| r.text.to_string()).collect()
+        };
+        assert_eq!(
+            texts(&editor),
+            [
+                r"C:\Src\website",
+                r"C:\Src\launcher",
+                r"C:\Src\notes",
+                r"C:\Src\zeta"
+            ]
+        );
+
+        typed(&mut editor, "ot");
+        assert_eq!(texts(&editor), [r"C:\Src\notes"]);
+        assert_eq!(editor.rows()[0].matched, (8, 10), "the name is matched");
+        editor.backspace();
+        editor.backspace();
+        typed(&mut editor, "N");
+        assert_eq!(editor.ghost(), "otes");
+        assert!(editor.complete());
+        assert_eq!(editor.segments()[1], r"C:\Src\notes");
+
+        editor.delete_word();
+        editor.delete_word();
+        assert_eq!(editor.unlisted(), Some(r"C:\"), "another directory");
+        assert_eq!(texts(&editor), [r"C:\Src\website", r"C:\Src\launcher"]);
+    }
+
+    #[test]
+    fn a_lone_tilde_lists_its_folder() {
+        let mut editor = fixture();
+        editor.tab();
+        typed(&mut editor, "~");
+        assert!(editor.set_listing(listing("~", &["Src", "AppData"])));
+        assert_eq!(editor.rows()[0].text, r"~\Src");
+        assert_eq!(editor.ghost(), r"\Src");
+        assert_eq!(editor.rows()[1].matched, (2, 2));
+    }
+
+    #[test]
+    fn entries_fill_the_list_to_its_length() {
+        let mut editor = fixture();
+        editor.tab();
+        typed(&mut editor, r"D:\");
+        let names: Vec<String> = (0..20).map(|i| format!("folder {i:02}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        assert!(editor.set_listing(listing(r"D:\", &names)));
+        let rows = editor.rows();
+        assert_eq!(rows.len(), ROWS);
+        assert_eq!(rows[0].text, r"D:\Notes", "the history comes first");
+        assert_eq!(rows[ROWS - 1].text, r"D:\folder 06");
     }
 
     #[test]
