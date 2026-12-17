@@ -134,7 +134,9 @@ A later addition could seed VS Code's history from its own list of recent folder
 
 ### Installation
 
-`launcher install` copies the executable to `%LOCALAPPDATA%\Programs\Launcher` and adds a Start-menu shortcut named Launcher, which is what Windows Search matches when "launch" is typed. `launcher uninstall` removes both.
+`launcher install` copies the executable to `%LOCALAPPDATA%\Programs\Launcher` and adds a Start-menu shortcut named Launcher, which is what Windows Search matches when "launch" is typed. The shortcut has the key Ctrl+Alt+L, which Explorer watches for, so the key works without a resident process; a Win+ key would need one. It also sets the default value of `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\App Paths\launcher.exe` to the installed executable, so typing "launcher" in the Run dialog (Win+R) starts it. `launcher uninstall` removes all three, and leaves the settings and history. The launcher reads only its first argument, looking for these two words, and reports the result in a message box.
+
+Windows can't delete a running executable, so when `launcher uninstall` is run from the installed copy, it starts a hidden PowerShell that waits for the launcher to exit and then deletes the executable and its folder. `MoveFileExW` with `MOVEFILE_DELAY_UNTIL_REBOOT` would avoid PowerShell, but needs administrator rights, which a per-user install shouldn't ask for.
 
 ## Plan
 

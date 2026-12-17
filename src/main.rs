@@ -6,6 +6,7 @@
 mod editor;
 mod files;
 mod history;
+mod install;
 mod launch;
 mod listing;
 mod matching;
@@ -19,5 +20,14 @@ mod ui;
 mod window;
 
 fn main() {
-    window::run(timing::Timing::from_env());
+    // Only these two words are recognised, so no argument parser is loaded.
+    match std::env::args_os()
+        .nth(1)
+        .as_deref()
+        .and_then(|a| a.to_str())
+    {
+        Some("install") => install::run_install(),
+        Some("uninstall") => install::run_uninstall(),
+        _ => window::run(timing::Timing::from_env()),
+    }
 }
