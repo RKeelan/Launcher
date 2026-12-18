@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/RKeelan/Launcher/actions/workflows/ci.yml/badge.svg)](https://github.com/RKeelan/Launcher/actions/workflows/ci.yml)
 
-Launcher is a keyboard launcher for Windows. Press the Windows key, type "launch", pick a program, then pick its arguments from a list sorted by how recently they were used. For example, it opens VS Code in a folder used yesterday in a few keystrokes. It is built to open in under 100 ms, and it closes as soon as it has started the program.
+Launcher is a keyboard launcher for Windows. Press Ctrl+Alt+L, or press the Windows key and type "launch", then pick a program, then pick its arguments from a list sorted by how recently they were used. For example, it opens VS Code in a folder used yesterday in a few keystrokes. It is built to open in under 100 ms, and it closes as soon as it has started the program.
 
 The programs it offers are listed in `%APPDATA%\Launcher\settings.json`, which is created with no programs on first run; [docs/design.md](docs/design.md) describes its format, along with the rest of the design and the plan for building it.
 
-To install it, download `launcher.exe` from the [Releases](https://github.com/RKeelan/Launcher/releases) page and run `launcher install` from a terminal. This copies it to `%LOCALAPPDATA%\Programs\Launcher`, adds a Start-menu shortcut named Launcher, which Ctrl+Alt+L also starts, and registers it so that typing `launcher` in the Run dialog (Win+R) starts it. `launcher uninstall` removes all three, and leaves the settings and history.
+To install it, download `launcher.exe` from the [Releases](https://github.com/RKeelan/Launcher/releases) page and run `launcher install` from a terminal. This copies it to `%LOCALAPPDATA%\Programs\Launcher`, adds a Start-menu shortcut named Launcher, and registers it so that typing `launcher` in the Run dialog (Win+R) starts it. It also starts a small background process, which Windows then starts at each sign-in, that opens the launcher when Ctrl+Alt+L is pressed. `launcher uninstall` stops that process and removes everything the install added, and leaves the settings and history.
 
 ## Developing Launcher
 

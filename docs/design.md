@@ -2,11 +2,11 @@
 
 Launcher is a small Windows app for starting a program with arguments from the keyboard, such as VS Code in a given folder: press the Windows key, type "launch", pick the program, then pick the arguments from a list sorted by how recently they were used.
 
-It is written in Rust against the Win32 API directly, with no GUI framework. It is a cold-started, single-window executable: the Start menu runs it, it shows a borderless window in the centre of the screen, and it exits as soon as it has started the program.
+It is written in Rust against the Win32 API directly, with no GUI framework. It is a cold-started, single-window executable: a hotkey or the Start menu runs it, it shows a borderless window in the centre of the screen, and it exits as soon as it has started the program.
 
 ## Requirements
 
-* Start it from the Start menu by typing "launch". The window appears centred on the monitor holding the mouse cursor, with no frame, and has the keyboard focus.
+* Start it with Ctrl+Alt+L, or from the Start menu by typing "launch". The window appears centred on the monitor holding the mouse cursor, with no frame, and has the keyboard focus.
 * The window has one input line. It starts with the program name, completed from those in the settings file. Tab accepts the completion and moves on to the program's first argument, in the same line.
 * A program takes any number of arguments, each completed from its own history, most recent first. A path argument also completes from the file system. Tab accepts each argument and moves on to the next.
 * Enter starts the program and closes the window. Escape, or clicking outside the window, closes it without starting anything.
@@ -28,7 +28,7 @@ C++ would be as fast as Rust, but nothing in the project benefits from it.
 
 ### Start-up
 
-The launcher is not resident. A resident process with a hidden window would show itself faster, but the Start menu starts a new process either way, so it would need a second small executable to wake it and would gain nothing. Cold start keeps one program and no background state.
+The launcher's window is not resident: each use starts a new process. A resident process with a hidden window would show itself faster, but would hold the settings, history and window state between uses, and the cold start is already well inside the budget. Only the hotkey listener (see below) stays running, and it holds no state.
 
 What keeps the cold start short:
 
@@ -39,7 +39,15 @@ What keeps the cold start short:
 
 The expected time from process start to the first painted frame is 30–50 ms, and from a keystroke to the repainted list well under a frame.
 
-The part of the path the launcher doesn't control is Windows Search, between typing "launch" and the shortcut being offered. A global hotkey would bypass it, but needs a resident process, so it is left for later.
+The part of the Start-menu path the launcher doesn't control is Windows Search, between typing "launch" and the shortcut being offered. The hotkey bypasses it.
+
+### Hotkey
+
+`launcher listen` runs the hotkey listener: a process with a message-only window that registers Ctrl+Alt+L with `RegisterHotKey` and, on each press, starts a new launcher from its own executable. Receiving the hotkey lets the listener take the foreground, and it passes that on with `AllowSetForegroundWindow` so the launcher's window can take it. The launcher is started with the environment `CreateEnvironmentBlock` builds from the registry, not the listener's own, which is fixed when the user signs in, so a variable changed since then, such as `PATH` after installing a program, reaches the programs the launcher starts.
+
+A shortcut key on the Start-menu shortcut would need no resident process, since Explorer watches for those keys, but Explorer takes seconds to act on one, which defeats the purpose. A Win+ key would also need `RegisterHotKey`, and Ctrl+Alt+L is less likely to be taken by Windows.
+
+A second listener finds the first by its window class and exits. If another program already holds Ctrl+Alt+L, the listener reports it in a message box and exits. Explorer is one such program when an earlier version of the launcher is installed, whose shortcut has the key Ctrl+Alt+L: Explorer keeps the key after the shortcut is rewritten without it, until Explorer restarts or the user signs in again.
 
 ### Window
 
@@ -134,7 +142,7 @@ A later addition could seed VS Code's history from its own list of recent folder
 
 ### Installation
 
-`launcher install` copies the executable to `%LOCALAPPDATA%\Programs\Launcher` and adds a Start-menu shortcut named Launcher, which is what Windows Search matches when "launch" is typed. The shortcut has the key Ctrl+Alt+L, which Explorer watches for, so the key works without a resident process; a Win+ key would need one. It also sets the default value of `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\App Paths\launcher.exe` to the installed executable, so typing "launcher" in the Run dialog (Win+R) starts it. `launcher uninstall` removes all three, and leaves the settings and history. The launcher reads only its first argument, looking for these two words, and reports the result in a message box.
+`launcher install` copies the executable to `%LOCALAPPDATA%\Programs\Launcher` and adds a Start-menu shortcut named Launcher, which is what Windows Search matches when "launch" is typed. It sets the default value of `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\App Paths\launcher.exe` to the installed executable, so typing "launcher" in the Run dialog (Win+R) starts it. It adds a value named Launcher to `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` that starts the hotkey listener at sign-in, and starts the listener. A listener already running is stopped first, by closing its window and waiting for its process to exit, so its executable can be replaced. `launcher uninstall` stops the listener and removes the rest, and leaves the settings and history. The launcher reads only its first argument, looking for `install`, `uninstall` or `listen`; the first two report their result in a message box.
 
 Windows can't delete a running executable, so when `launcher uninstall` is run from the installed copy, it starts a hidden PowerShell that waits for the launcher to exit and then deletes the executable and its folder. `MoveFileExW` with `MOVEFILE_DELAY_UNTIL_REBOOT` would avoid PowerShell, but needs administrator rights, which a per-user install shouldn't ask for.
 

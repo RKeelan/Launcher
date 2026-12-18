@@ -8,6 +8,7 @@ mod files;
 mod history;
 mod install;
 mod launch;
+mod listen;
 mod listing;
 mod matching;
 mod render;
@@ -20,7 +21,7 @@ mod ui;
 mod window;
 
 fn main() {
-    // Only these two words are recognised, so no argument parser is loaded.
+    // Only these three words are recognised, so no argument parser is loaded.
     match std::env::args_os()
         .nth(1)
         .as_deref()
@@ -28,6 +29,7 @@ fn main() {
     {
         Some("install") => install::run_install(),
         Some("uninstall") => install::run_uninstall(),
+        Some("listen") => listen::run(),
         _ => window::run(timing::Timing::from_env()),
     }
 }
