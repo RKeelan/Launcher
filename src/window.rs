@@ -151,7 +151,7 @@ pub fn run(mut timing: Option<Timing>) {
 }
 
 /// Shows an error in a message box.
-fn show_error(text: &str) {
+pub(crate) fn show_error(text: &str) {
     let text = HSTRING::from(text);
     // SAFETY: the strings are live and null-terminated.
     unsafe { MessageBoxW(None, &text, w!("Launcher"), MB_OK | MB_ICONERROR) };

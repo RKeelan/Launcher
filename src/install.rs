@@ -1,6 +1,7 @@
 //! `launcher install` and `launcher uninstall`: copying the executable to the
 //! user's programs folder, adding a Start-menu shortcut and an App Paths entry
-//! for it, and removing them. Settings and history are left in place.
+//! for it, starting the hotkey listener and having Windows start it at
+//! sign-in, and removing them all. Settings and history are left in place.
 
 use std::ffi::OsString;
 use std::io::ErrorKind;
@@ -15,23 +16,32 @@ use windows::Win32::System::Com::{
     CoInitializeEx, IPersistFile,
 };
 use windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RegDeleteTreeW, RegSetKeyValueW,
+    HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegDeleteTreeW, RegSetKeyValueW,
 };
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::{
     MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MESSAGEBOX_STYLE, MessageBoxW,
 };
-use windows::core::{HSTRING, Interface, w};
+use windows::core::{HSTRING, Interface, PCWSTR, w};
+
+use crate::listen;
 
 /// The per-user App Paths key, under `HKEY_CURRENT_USER`, whose default value
 /// is the installed executable, so the Run dialog (Win+R) finds "launcher".
 const APP_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\launcher.exe";
 
-/// The Start-menu shortcut's key, Ctrl+Alt+L, which Explorer watches for: the
-/// virtual-key code in the low byte and the modifiers (`HOTKEYF_CONTROL` and
-/// `HOTKEYF_ALT`) in the high byte.
-const HOTKEY: u16 = ((0x02 | 0x04) << 8) | b'L' as u16;
+/// The key, under `HKEY_CURRENT_USER`, of the programs Windows starts at
+/// sign-in.
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+/// The name of the launcher's value under [`RUN`].
+const RUN_VALUE: &str = "Launcher";
+
+/// The command line that starts the listener from `target`.
+fn listen_command(target: &Path) -> String {
+    format!("\"{}\" listen", target.display())
+}
 
 /// Where the launcher is installed.
 #[derive(Debug, PartialEq, Eq)]
@@ -76,6 +86,16 @@ pub trait System {
     fn register(&self, target: &Path) -> Result<(), String>;
     /// Removes the App Paths entry, reporting whether it was there.
     fn unregister(&self) -> Result<bool, String>;
+    /// Has Windows start the listener from `target` at sign-in.
+    fn start_at_sign_in(&self, target: &Path) -> Result<(), String>;
+    /// Stops Windows starting the listener at sign-in, reporting whether it
+    /// did.
+    fn stop_starting_at_sign_in(&self) -> Result<bool, String>;
+    /// Starts the listener from `target`.
+    fn start_listener(&self, target: &Path) -> Result<(), String>;
+    /// Stops the running listener and waits for it to exit, reporting whether
+    /// one was running.
+    fn stop_listener(&self) -> Result<bool, String>;
     /// Deletes `executable`, and `folder` if that leaves it empty, once this
     /// process has exited.
     fn delete_after_exit(&self, executable: &Path, folder: &Path) -> io::Result<()>;
@@ -90,9 +110,11 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// Copies `current`, the running executable, into `locations.folder`, unless
-/// it is already the installed copy, and adds the shortcut and the App Paths
-/// entry for it.
+/// it is already the installed copy, adds the shortcut and the App Paths
+/// entry for it, and starts the listener, now and at sign-in. A listener
+/// already running is stopped first, so its executable can be replaced.
 pub fn install(current: &Path, locations: &Locations, system: &dyn System) -> Result<(), String> {
+    system.stop_listener()?;
     let target = locations.executable();
     fs::create_dir_all(&locations.folder)
         .map_err(|e| format!("Could not create {}: {e}", locations.folder.display()))?;
@@ -110,7 +132,9 @@ pub fn install(current: &Path, locations: &Locations, system: &dyn System) -> Re
             .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
     }
     system.create_shortcut(&target, &locations.shortcut)?;
-    system.register(&target)
+    system.register(&target)?;
+    system.start_at_sign_in(&target)?;
+    system.start_listener(&target)
 }
 
 /// What uninstalling found.
@@ -129,15 +153,18 @@ fn remove(path: &Path) -> Result<bool, String> {
     }
 }
 
-/// Removes the App Paths entry, the shortcut and the installed executable,
-/// and the folder if that leaves it empty. When `current`, the running
-/// executable, is the installed one, it can't be deleted while it runs, so it
-/// and its folder are deleted once the launcher has exited.
+/// Stops the listener, and removes its start at sign-in, the App Paths entry,
+/// the shortcut and the installed executable, and the folder if that leaves
+/// it empty. When `current`, the running executable, is the installed one, it
+/// can't be deleted while it runs, so it and its folder are deleted once the
+/// launcher has exited.
 pub fn uninstall(
     current: &Path,
     locations: &Locations,
     system: &dyn System,
 ) -> Result<Uninstalled, String> {
+    let had_listener = system.stop_listener()?;
+    let had_start = system.stop_starting_at_sign_in()?;
     let had_entry = system.unregister()?;
     let had_shortcut = remove(&locations.shortcut)?;
     let target = locations.executable();
@@ -152,11 +179,13 @@ pub fn uninstall(
         let _ = fs::remove_dir(&locations.folder);
         removed
     };
-    Ok(if had_entry || had_shortcut || had_executable {
-        Uninstalled::Removed
-    } else {
-        Uninstalled::NotInstalled
-    })
+    Ok(
+        if had_listener || had_start || had_entry || had_shortcut || had_executable {
+            Uninstalled::Removed
+        } else {
+            Uninstalled::NotInstalled
+        },
+    )
 }
 
 /// Quotes `text` as a PowerShell literal string.
@@ -180,6 +209,10 @@ fn deferred_deletion(id: u32, executable: &Path, folder: &Path) -> String {
 struct Windows {
     /// The App Paths key under `HKEY_CURRENT_USER`.
     app_path: &'static str,
+    /// The key under `HKEY_CURRENT_USER` of the programs started at sign-in.
+    run: &'static str,
+    /// The class of the listener's window.
+    listener: PCWSTR,
 }
 
 impl System for Windows {
@@ -203,7 +236,6 @@ impl System for Windows {
                 link.SetWorkingDirectory(&HSTRING::from(folder.as_os_str()))
                     .map_err(fail)?;
             }
-            link.SetHotkey(HOTKEY).map_err(fail)?;
             link.cast::<IPersistFile>()
                 .and_then(|file| file.Save(&HSTRING::from(shortcut.as_os_str()), true))
                 .map_err(fail)
@@ -211,27 +243,41 @@ impl System for Windows {
     }
 
     fn register(&self, target: &Path) -> Result<(), String> {
-        let value: Vec<u16> = target.as_os_str().encode_wide().chain([0]).collect();
-        // SAFETY: the key name is live and null-terminated, and the data is
-        // a live, null-terminated string whose size in bytes is passed with
-        // it. The key is created if it doesn't exist.
-        let error = unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                &HSTRING::from(self.app_path),
-                None,
-                REG_SZ.0,
-                Some(value.as_ptr().cast()),
-                (value.len() * size_of::<u16>()) as u32,
-            )
-        };
-        registry_result(error, self.app_path).map(drop)
+        set_string(self.app_path, None, target.as_os_str())
     }
 
     fn unregister(&self) -> Result<bool, String> {
         // SAFETY: the key name is live and null-terminated.
         let error = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(self.app_path)) };
         registry_result(error, self.app_path)
+    }
+
+    fn start_at_sign_in(&self, target: &Path) -> Result<(), String> {
+        set_string(self.run, Some(RUN_VALUE), listen_command(target).as_ref())
+    }
+
+    fn stop_starting_at_sign_in(&self) -> Result<bool, String> {
+        // SAFETY: the key and value names are live and null-terminated.
+        let error = unsafe {
+            RegDeleteKeyValueW(
+                HKEY_CURRENT_USER,
+                &HSTRING::from(self.run),
+                &HSTRING::from(RUN_VALUE),
+            )
+        };
+        registry_result(error, self.run)
+    }
+
+    fn start_listener(&self, target: &Path) -> Result<(), String> {
+        std::process::Command::new(target)
+            .arg("listen")
+            .spawn()
+            .map(drop)
+            .map_err(|e| format!("Could not start the listener: {e}"))
+    }
+
+    fn stop_listener(&self) -> Result<bool, String> {
+        listen::stop(self.listener)
     }
 
     /// Starts a hidden PowerShell that does the deleting. Windows can't delete
@@ -245,6 +291,28 @@ impl System for Windows {
             .spawn()
             .map(drop)
     }
+}
+
+/// Sets the string value `name` of `key`, under `HKEY_CURRENT_USER`, or its
+/// default value if `name` is `None`, creating the key if needed.
+fn set_string(key: &str, name: Option<&str>, data: &std::ffi::OsStr) -> Result<(), String> {
+    let data: Vec<u16> = data.encode_wide().chain([0]).collect();
+    let name = name.map(HSTRING::from);
+    let name = name.as_ref().map_or(PCWSTR::null(), |n| PCWSTR(n.as_ptr()));
+    // SAFETY: the key and value names are live and null-terminated or null,
+    // and the data is a live, null-terminated string whose size in bytes is
+    // passed with it.
+    let error = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(key),
+            name,
+            REG_SZ.0,
+            Some(data.as_ptr().cast()),
+            (data.len() * size_of::<u16>()) as u32,
+        )
+    };
+    registry_result(error, key).map(drop)
 }
 
 /// Whether a registry call on `key` found it, or the error it gave.
@@ -271,14 +339,21 @@ fn locations_and_executable() -> Result<(Locations, PathBuf), String> {
     Ok((Locations::from_env()?, current))
 }
 
-const WINDOWS: Windows = Windows { app_path: APP_PATH };
+const WINDOWS: Windows = Windows {
+    app_path: APP_PATH,
+    run: RUN,
+    listener: listen::CLASS,
+};
 
 /// `launcher install`, reporting the result in a message box.
 pub fn run_install() {
     let result = locations_and_executable()
         .and_then(|(locations, current)| install(&current, &locations, &WINDOWS));
     match result {
-        Ok(()) => show("Launcher installed.", MB_ICONINFORMATION),
+        Ok(()) => show(
+            "Launcher installed. Press Ctrl+Alt+L to open it.",
+            MB_ICONINFORMATION,
+        ),
         Err(e) => show(&format!("Install failed: {e}"), MB_ICONERROR),
     }
 }
@@ -319,11 +394,13 @@ mod tests {
     }
 
     /// A stand-in that writes the shortcut as a file holding the target's
-    /// path, keeps the App Paths entry in memory, and records deferred
-    /// deletions.
+    /// path, keeps the App Paths entry, the start at sign-in and the running
+    /// listener in memory, and records deferred deletions.
     #[derive(Default)]
     struct Fake {
         registered: RefCell<Option<PathBuf>>,
+        at_sign_in: RefCell<Option<PathBuf>>,
+        listening: RefCell<Option<PathBuf>>,
         deferred: RefCell<Option<(PathBuf, PathBuf)>>,
         defer_fails: Cell<bool>,
     }
@@ -338,6 +415,20 @@ mod tests {
         }
         fn unregister(&self) -> Result<bool, String> {
             Ok(self.registered.borrow_mut().take().is_some())
+        }
+        fn start_at_sign_in(&self, target: &Path) -> Result<(), String> {
+            *self.at_sign_in.borrow_mut() = Some(target.to_owned());
+            Ok(())
+        }
+        fn stop_starting_at_sign_in(&self) -> Result<bool, String> {
+            Ok(self.at_sign_in.borrow_mut().take().is_some())
+        }
+        fn start_listener(&self, target: &Path) -> Result<(), String> {
+            *self.listening.borrow_mut() = Some(target.to_owned());
+            Ok(())
+        }
+        fn stop_listener(&self) -> Result<bool, String> {
+            Ok(self.listening.borrow_mut().take().is_some())
         }
         fn delete_after_exit(&self, executable: &Path, folder: &Path) -> io::Result<()> {
             if self.defer_fails.get() {
@@ -374,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn install_copies_the_executable_and_adds_the_shortcut_and_entry() {
+    fn install_copies_the_executable_adds_the_shortcut_and_entry_and_starts_the_listener() {
         let folder = scratch("copy");
         let current = folder.join("downloaded.exe");
         fs::write(&current, b"program").unwrap();
@@ -388,6 +479,8 @@ mod tests {
             locations.executable().display().to_string()
         );
         assert_eq!(*system.registered.borrow(), Some(locations.executable()));
+        assert_eq!(*system.at_sign_in.borrow(), Some(locations.executable()));
+        assert_eq!(*system.listening.borrow(), Some(locations.executable()));
 
         // Installing again, from the installed copy, keeps it.
         install(&locations.executable(), &locations, &system).unwrap();
@@ -409,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_removes_the_executable_its_folder_the_shortcut_and_entry() {
+    fn uninstall_removes_everything_install_added() {
         let folder = scratch("remove");
         let current = folder.join("downloaded.exe");
         fs::write(&current, b"program").unwrap();
@@ -424,6 +517,8 @@ mod tests {
         assert!(!locations.shortcut.exists());
         assert!(!locations.folder.exists());
         assert!(system.registered.borrow().is_none());
+        assert!(system.at_sign_in.borrow().is_none());
+        assert!(system.listening.borrow().is_none());
         assert!(system.deferred.borrow().is_none());
         assert!(current.exists());
         assert_eq!(
@@ -494,7 +589,9 @@ mod tests {
                 .unwrap();
             link.GetHotkey().unwrap()
         };
-        assert_eq!(hotkey, HOTKEY);
+        // No shortcut key, so Explorer doesn't start a second launcher when
+        // the listener's Ctrl+Alt+L is pressed.
+        assert_eq!(hotkey, 0);
         let error = WINDOWS
             .create_shortcut(&target, &folder.join(r"absent\Launcher.lnk"))
             .unwrap_err();
@@ -505,37 +602,58 @@ mod tests {
         let _ = fs::remove_dir_all(&folder);
     }
 
-    #[test]
-    fn the_app_paths_entry_is_added_and_removed() {
-        // A key of the tests' own, so the real entry is left alone.
-        let system = Windows {
-            app_path: r"Software\Launcher tests\App Paths\launcher.exe",
-        };
-        let target = Path::new(r"C:\Programs\Launcher\launcher.exe");
-        system.register(target).unwrap();
+    /// The string value `name` of `key` under `HKEY_CURRENT_USER`, or its
+    /// default value if `name` is `None`.
+    fn read_string(key: &str, name: Option<&str>) -> Option<String> {
+        let name = name.map(HSTRING::from);
+        let name = name.as_ref().map_or(PCWSTR::null(), |n| PCWSTR(n.as_ptr()));
         let mut buffer = [0u16; 260];
         let mut size = size_of_val(&buffer) as u32;
-        // SAFETY: the strings are live and null-terminated, and the buffer
-        // and its size in bytes are live locals.
+        // SAFETY: the strings are live and null-terminated or null, and the
+        // buffer and its size in bytes are live locals.
         let error = unsafe {
             windows::Win32::System::Registry::RegGetValueW(
                 HKEY_CURRENT_USER,
-                &HSTRING::from(system.app_path),
-                None,
+                &HSTRING::from(key),
+                name,
                 windows::Win32::System::Registry::RRF_RT_REG_SZ,
                 None,
                 Some(buffer.as_mut_ptr().cast()),
                 Some(&mut size),
             )
         };
-        assert_eq!(error, ERROR_SUCCESS);
-        let length = size as usize / size_of::<u16>() - 1;
+        (error == ERROR_SUCCESS)
+            .then(|| String::from_utf16_lossy(&buffer[..size as usize / size_of::<u16>() - 1]))
+    }
+
+    #[test]
+    fn the_registry_entries_are_added_and_removed() {
+        // Keys and a listener class of the tests' own, so the real ones are
+        // left alone.
+        let system = Windows {
+            app_path: r"Software\Launcher tests\App Paths\launcher.exe",
+            run: r"Software\Launcher tests\Run",
+            listener: w!("Launcher listener install test"),
+        };
+        let target = Path::new(r"C:\Programs\Launcher\launcher.exe");
+        system.register(target).unwrap();
         assert_eq!(
-            String::from_utf16_lossy(&buffer[..length]),
-            target.display().to_string()
+            read_string(system.app_path, None).as_deref(),
+            Some(r"C:\Programs\Launcher\launcher.exe")
         );
         assert_eq!(system.unregister(), Ok(true));
         assert_eq!(system.unregister(), Ok(false));
+
+        system.start_at_sign_in(target).unwrap();
+        assert_eq!(
+            read_string(system.run, Some(RUN_VALUE)).as_deref(),
+            Some(r#""C:\Programs\Launcher\launcher.exe" listen"#)
+        );
+        assert_eq!(system.stop_starting_at_sign_in(), Ok(true));
+        assert_eq!(system.stop_starting_at_sign_in(), Ok(false));
+        assert_eq!(read_string(system.run, Some(RUN_VALUE)), None);
+
+        assert_eq!(system.stop_listener(), Ok(false));
         // SAFETY: the key name is live and null-terminated.
         let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, w!(r"Software\Launcher tests")) };
         assert!(registry_result(WIN32_ERROR(5), "Key").is_err());
