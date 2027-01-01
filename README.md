@@ -20,7 +20,7 @@ Launcher is a native Win32 program written in Rust. Building it needs the stable
 - Setting the environment variable `LAUNCHER_DATA` to a folder makes the launcher read its settings and history there, such as the samples in `samples`.
 - Setting the environment variable `LAUNCHER_TIMING=1` makes the launcher append its start-up and keystroke-to-paint times to `launcher-timing.log` in the temporary folder. `tools/measure-startup.ps1` builds the release executable, starts it repeatedly with timing on, and prints the minimum, median and 95th percentile of each measure; `Get-Help tools/measure-startup.ps1` describes its options.
 
-CI runs on pull requests and on demand, on Windows. Pushing a tag such as `v0.2.0` builds the release executable and publishes a GitHub release with `launcher.exe` attached.
+CI runs on pull requests, on pushes to `main` and on demand, on Windows. Pushing a tag such as `v0.2.0` builds the release executable and publishes a GitHub release with `launcher.exe` attached.
 
 ## Licence
 

@@ -4,7 +4,7 @@ Launcher is a keyboard launcher for Windows, written in Rust as a native Win32 p
 
 ## Commands
 
-README.md's "Developing Launcher" lists the commands for building, testing, measuring coverage, formatting and linting. Before finishing a change, run `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` and the coverage check, `cargo llvm-cov --all-targets --fail-under-lines 75`, which CI enforces.
+README.md's "Developing Launcher" lists the commands for building, testing, measuring coverage, formatting and linting. Before finishing a change, run `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` and the tests that cover it (`cargo test <name>`). CI runs all the tests and enforces the coverage check, `cargo llvm-cov --all-targets --fail-under-lines 75`.
 
 Every `unsafe` block carries a `// SAFETY:` comment saying why it is sound; clippy enforces this.
 
